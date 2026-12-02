@@ -3903,9 +3903,8 @@ async fn the_remains_hold_is_bounded_by_the_deadline() {
 }
 
 /// jig builds the `kubectl cp … && kubectl exec …` line for a `program:` step itself, out of the
-/// host path, the pod and the program's basename. Only the `args` a case supplies were quoted, so a
-/// repository checked out under a path containing a space split into two arguments and failed the
-/// copy — with an error naming neither the path nor the space.
+/// namespace, the host path, the pod and the program's basename, so each of them has to reach the
+/// shell as one argument, not only the `args` a case supplies.
 #[tokio::test]
 async fn a_program_step_survives_a_space_in_every_path_it_builds() {
     let reactor = MockReactor::new();
@@ -3966,6 +3965,8 @@ async fn a_program_step_survives_a_space_in_every_path_it_builds() {
     // Each interpolation has to be one shell argument, so each appears wrapped in quotes. The host
     // path is absolute and machine-dependent, so only its quoted tail can be asserted on.
     for quoted in [
+        "kubectl cp -n '",
+        "kubectl exec -n '",
         "/tests/smoke/check script.sh'",
         "'my pod:/tmp/jig-check script.sh'",
         "--container='my container'",
@@ -3982,7 +3983,9 @@ async fn a_program_step_survives_a_space_in_every_path_it_builds() {
         .find(|command| command.contains("kubectl exec") && command.contains("an arg"))
         .expect("the program must have been invoked");
     assert!(
-        invocation.contains("'my pod'") && invocation.contains("'/tmp/jig-check script.sh'"),
+        invocation.contains("-n '")
+            && invocation.contains("'my pod'")
+            && invocation.contains("'/tmp/jig-check script.sh'"),
         "the invocation quotes what it interpolates too: {invocation}"
     );
 }

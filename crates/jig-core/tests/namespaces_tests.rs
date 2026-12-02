@@ -358,7 +358,7 @@ fn a_namespace_declared_twice_is_refused() {
     assert!(error.contains("namespace 'a' is declared twice"), "{error}");
 }
 
-/// The attacker's pod sits in a namespace of its own, and the program is copied and run there.
+/// A pod in another of the case's namespaces gets the program copied and run there.
 #[tokio::test]
 async fn a_program_runs_in_a_pod_of_another_of_the_case_s_namespaces() {
     let reactor = Arc::new(MockReactor::new());
@@ -380,7 +380,7 @@ async fn a_program_runs_in_a_pod_of_another_of_the_case_s_namespaces() {
         .find(|command| command.starts_with("kubectl cp"))
         .expect("the program must have been copied");
     assert!(
-        copy.starts_with(&format!("kubectl cp -n {tenant} ")),
+        copy.starts_with(&format!("kubectl cp -n '{tenant}' ")),
         "{copy}"
     );
     assert!(copy.contains("'client:/tmp/jig-probe.sh'"), "{copy}");
@@ -389,7 +389,7 @@ async fn a_program_runs_in_a_pod_of_another_of_the_case_s_namespaces() {
         .find(|command| command.contains("/tmp/jig-probe.sh' 'x'"))
         .expect("the program must have run");
     assert!(
-        exec.starts_with(&format!("kubectl exec -i -n {tenant} 'client' -- sh -c ")),
+        exec.starts_with(&format!("kubectl exec -i -n '{tenant}' 'client' -- sh -c ")),
         "{exec}"
     );
     assert!(events.iter().any(|event| matches!(

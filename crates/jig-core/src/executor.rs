@@ -163,12 +163,12 @@ fn resolve_command(
     // cannot fail for a reason the message above has not already covered.
     let host_path = host_path.canonicalize().unwrap_or(host_path);
     // Every interpolation is quoted, not only the `args` a case supplies: the host path is
-    // wherever the repository happens to be checked out, and a directory with a space in it
-    // would otherwise split into two arguments and fail the copy for a reason naming neither.
+    // wherever the repository is checked out, and a directory with a space in it would split into
+    // two arguments and fail the copy for a reason naming neither.
     let copy = format!(
         "kubectl cp -n {ns} {host} {target}{container} && \
          kubectl exec -n {ns} {pod}{container} -- chmod +x {remote}",
-        ns = namespace,
+        ns = crate::reactor::shell_quote(&namespace),
         host = crate::reactor::shell_quote(&host_path.display().to_string()),
         target = crate::reactor::shell_quote(&format!("{pod}:{remote}")),
         pod = crate::reactor::shell_quote(&pod),
@@ -176,7 +176,7 @@ fn resolve_command(
     );
     let probe = format!(
         "kubectl exec -n {ns} {pod}{container} -- sh -c :",
-        ns = namespace,
+        ns = crate::reactor::shell_quote(&namespace),
         pod = crate::reactor::shell_quote(&pod),
     );
 
@@ -197,7 +197,7 @@ fn resolve_command(
     };
     let shown = format!(
         "kubectl exec -n {ns} {pod}{container} -- {remote_with_env}{args}",
-        ns = namespace,
+        ns = crate::reactor::shell_quote(&namespace),
         pod = crate::reactor::shell_quote(&pod),
     );
     let env_shown = if assignments.is_empty() {
@@ -208,7 +208,7 @@ fn resolve_command(
     let described = format!("{env_shown}{program}{args} (in {written_pod})");
     let watched = format!(
         "kubectl exec -i -n {ns} {pod}{container} -- sh -c {watchdog} sh {remote_with_env}{args}",
-        ns = namespace,
+        ns = crate::reactor::shell_quote(&namespace),
         pod = crate::reactor::shell_quote(&pod),
         watchdog = crate::reactor::shell_quote(&IN_POD_WATCHDOG.join("\n")),
     );
