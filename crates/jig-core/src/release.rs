@@ -114,6 +114,17 @@ pub(crate) fn stackablectl_on(path: &OsStr) -> bool {
     })
 }
 
+/// The JSON object stackablectl's `-o json` output starts with. An out-of-date stackablectl prints
+/// an update notice after it. Blank output holds no value, so it is parsed whole for its error.
+pub(crate) fn first_json_object(
+    output: &str,
+) -> serde_json::Result<serde_json::Map<String, serde_json::Value>> {
+    serde_json::Deserializer::from_str(output)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| serde_json::from_str(output))
+}
+
 /// The operator version `release` names for each of `operators`, from the output of
 /// [`describe_command`].
 pub fn versions(
@@ -121,7 +132,7 @@ pub fn versions(
     release: &str,
     operators: &[String],
 ) -> Result<BTreeMap<String, String>> {
-    let described: serde_json::Value = serde_json::from_str(describe_output)
+    let described = first_json_object(describe_output)
         .with_context(|| format!("stackablectl did not describe release {release} as JSON"))?;
     let mut versions = BTreeMap::new();
     for operator in operators {
