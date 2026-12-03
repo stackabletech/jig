@@ -22,7 +22,7 @@ const STACKABLE_GROUP_SUFFIX: &str = ".stackable.tech";
 /// is served again, which nothing in a test run brings about.
 const DISCOVERY_FAILURE: &str = "NamespaceDeletionDiscoveryFailure";
 
-/// How long [`DISCOVERY_FAILURE`] has to stay set before a run's teardown stops waiting. The
+/// How long `DISCOVERY_FAILURE` has to stay set before a run's teardown stops waiting. The
 /// controller sets it on every sync that hits a failing group, so one sighting can be an
 /// `APIService` that flaps, as metrics-server's does while it starts and under load.
 pub const DISCOVERY_FAILURE_GRACE: Duration = Duration::from_secs(30);
@@ -48,7 +48,7 @@ pub struct StillTerminating {
     pub conditions: Vec<NamespaceCondition>,
     /// What was still in the namespace when teardown stopped waiting.
     pub remaining: Remaining,
-    /// The message of a [`DISCOVERY_FAILURE`] that stayed set for the grace period and ended the
+    /// The message of a `DISCOVERY_FAILURE` that stayed set for the grace period and ended the
     /// wait. It holds every namespace on the cluster, not only this one.
     pub discovery_failure: Option<String>,
     error: anyhow::Error,
@@ -105,7 +105,7 @@ fn pod() -> KindRef {
 /// `warn` receives each delete that failed but did not stop the teardown, as it happens. What it
 /// names may be left on the cluster even when this returns `Ok`.
 ///
-/// The wait for the namespace stops once [`DISCOVERY_FAILURE`] has been set for `discovery_grace`,
+/// The wait for the namespace stops once `DISCOVERY_FAILURE` has been set for `discovery_grace`,
 /// which is [`DISCOVERY_FAILURE_GRACE`] everywhere but in tests.
 ///
 /// An error from after the namespace delete was issued is a [`StillTerminating`].

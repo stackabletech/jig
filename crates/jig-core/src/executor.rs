@@ -4999,7 +4999,7 @@ fn append_owner_reference(object: &mut yaml_serde::Value, namespace: &str, uid: 
     references.push(Value::Mapping(owner));
 }
 
-/// The longest case name whose namespace, `jig-<case>-` and [`random_suffix`], fits the 63
+/// The longest case name whose namespace, `jig-<case>-` and `random_suffix`, fits the 63
 /// characters a namespace name allows.
 pub const MAX_CASE_NAME_LEN: usize = 63 - "jig-".len() - "-".len() - 12;
 

@@ -38,7 +38,7 @@ pub struct ObjectId<'a> {
 }
 
 /// Fails naming the first of `apiVersion`, `kind` and `metadata.name` that is missing or not a
-/// string, as "`what` missing <field>".
+/// string, as "`what` missing `<field>`".
 pub fn object_id<'a>(object: &'a Value, what: &str) -> Result<ObjectId<'a>> {
     let api_version = object
         .get("apiVersion")

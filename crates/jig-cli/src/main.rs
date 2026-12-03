@@ -57,6 +57,10 @@ struct Cli {
     reason = "clap constructs this once per process from argv; boxing a variant would trade a \
               readable subcommand definition for an allocation nobody measures"
 )]
+#[expect(
+    rustdoc::invalid_html_tags,
+    reason = "the doc comments are clap's help text, whose `<image>` placeholder is no HTML tag"
+)]
 enum Commands {
     /// Run test cases
     #[command(after_help = REFERENCE)]
@@ -171,6 +175,11 @@ enum Commands {
 #[expect(
     clippy::struct_excessive_bools,
     reason = "one field per switch on the command line"
+)]
+#[expect(
+    rustdoc::invalid_html_tags,
+    reason = "the doc comments are clap's help text, whose `<PATH>`, `<image>`, `<n>` and \
+              `<namespace>` placeholders are no HTML tags"
 )]
 struct RunArgs {
     /// Directory holding jig.yaml and one directory per case (default: the first of ., tests
