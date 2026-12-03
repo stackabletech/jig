@@ -33,8 +33,13 @@ pub struct Operator {
     /// The CRDs it serves the webhook for, among those the run applies.
     pub crds: Vec<String>,
     /// One entry per container of each running pod behind the Service. Empty when no pod is
-    /// behind it, such as for an operator run from a local build with the Service routed to it.
+    /// behind it, such as for an operator run from a local build with the Service routed to it,
+    /// and when `service_gone` is set.
     pub containers: Vec<OperatorContainer>,
+    /// The Service does not exist, as for the CRDs a removed operator left behind. Nothing serves
+    /// these CRDs, so this entry never stands for a running operator.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub service_gone: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -78,7 +83,12 @@ impl RunOperators {
                 .service
                 .split_once('/')
                 .map_or(operator.service.as_str(), |(_, name)| name);
-            if operator.containers.is_empty() {
+            if operator.service_gone {
+                lines.push(format!(
+                    "{name}  not running in the cluster: Service {} does not exist",
+                    operator.service
+                ));
+            } else if operator.containers.is_empty() {
                 lines.push(format!(
                     "{name}  not running in the cluster: no pod behind Service {}",
                     operator.service
@@ -194,6 +204,7 @@ pub async fn find_released<'a>(
             service: format!("{namespace}/{release}"),
             crds: Vec::new(),
             containers,
+            service_gone: false,
         });
     }
     Ok(found)
@@ -218,10 +229,10 @@ pub async fn find_installed<'a>(
         .into_iter()
         .filter(|name| {
             let service = format!("{name}-operator");
-            !found
-                .operators
-                .iter()
-                .any(|operator| operator.service.rsplit('/').next() == Some(service.as_str()))
+            !found.operators.iter().any(|operator| {
+                !operator.service_gone
+                    && operator.service.rsplit('/').next() == Some(service.as_str())
+            })
         })
         .collect();
     let released = find_released(reactor, crate::release::OPERATOR_NAMESPACE, unserved).await?;
@@ -257,7 +268,8 @@ async fn behind_webhooks(reactor: &dyn Reactor, crds: &[Value]) -> Result<RunOpe
         found.operators.push(Operator {
             service: format!("{namespace}/{service}"),
             crds,
-            containers,
+            service_gone: containers.is_none(),
+            containers: containers.unwrap_or_default(),
         });
     }
     found.without_webhook.sort();
@@ -278,15 +290,31 @@ pub fn conversion_service(crd: &Value) -> Option<(String, String)> {
     ))
 }
 
+/// The containers of the running pods behind a Service, or `None` when the Service does not exist.
+/// Fails on any other error reading it, so an API server that refuses or does not answer is never
+/// taken for a missing Service.
 async fn containers_behind(
     reactor: &dyn Reactor,
     namespace: &str,
     service: &str,
-) -> Result<Vec<OperatorContainer>> {
-    let object = reactor
-        .get(namespace, "v1", "Service", service)
-        .await
-        .with_context(|| format!("failed to read Service {namespace}/{service}"))?;
+) -> Result<Option<Vec<OperatorContainer>>> {
+    let object = match reactor.get(namespace, "v1", "Service", service).await {
+        Ok(object) => object,
+        Err(e) => {
+            // A removed operator leaves behind the CRDs it registered, whose webhook names a
+            // Service that is gone.
+            let gone = matches!(
+                reactor
+                    .resource_exists(namespace, "v1", "Service", service)
+                    .await,
+                Ok(false)
+            );
+            if gone {
+                return Ok(None);
+            }
+            return Err(e).with_context(|| format!("failed to read Service {namespace}/{service}"));
+        }
+    };
     // A Service without a selector routes to whatever endpoints someone created by hand, which is
     // how a locally run operator is reached, and no pod of the cluster stands behind it.
     let Some(selector) = object
@@ -295,7 +323,7 @@ async fn containers_behind(
         .and_then(Value::as_mapping)
         .filter(|m| !m.is_empty())
     else {
-        return Ok(Vec::new());
+        return Ok(Some(Vec::new()));
     };
     let selector = selector
         .iter()
@@ -309,6 +337,7 @@ async fn containers_behind(
         &format!("Service {namespace}/{service}"),
     )
     .await
+    .map(Some)
 }
 
 /// The containers of the running pods `selector` selects in `namespace`, each with the versions
@@ -392,11 +421,9 @@ pub fn not_at(found: &RunOperators, expected: &BTreeMap<String, String>) -> Vec<
     let mut lines = Vec::new();
     for (name, version) in expected {
         let service = format!("{name}-operator");
-        let Some(operator) = found
-            .operators
-            .iter()
-            .find(|operator| operator.service.rsplit('/').next() == Some(service.as_str()))
-        else {
+        let Some(operator) = found.operators.iter().find(|operator| {
+            !operator.service_gone && operator.service.rsplit('/').next() == Some(service.as_str())
+        }) else {
             lines.push(format!(
                 "{service}: serves no CRD yet, waiting for {version}"
             ));

@@ -826,7 +826,7 @@ response:
 
 The answer is a document of three keys, `status`, `headers` and `body`, matched as an [assertion](#assertions) matches: only what is declared, with every [matcher](#matchers-and-directives).
 `status` is required.
-Header names are lower case, and a header sent more than once is its values joined by `, `.
+Header names are lower case, and a header sent more than once is its values joined by a comma and a space.
 `body` is the body as a string, so `$jig/json`, `$jig/yaml`, `$jig/xml`, `$jig/lines`, `$jig/contains` and `$jig/regex` apply to it as they apply to a ConfigMap value, and a plain string has to be the whole body.
 
 An answer is a `response:`, however much it refuses: a 401 is `status: 401`.
@@ -1590,7 +1590,7 @@ With `jig.stackable.tech/count: "0"` it polls until no Event matches, which unde
 - **The fields are subset-matched** like any assertion's, with the matchers.
   Say what makes the Event the one meant: the object, the `type`, the `reason`, and a `message` with `$jig/contains` or `$jig/regex`.
 - **Not `metadata.name` and no labels**, which are errors, and nothing beside `metadata` is an error too.
-- **A repeated Event is one object.** A recorder folds the same Event into the one it wrote before, counting up `count` or `series.count`, and client-go's, after ten similar Events within ten minutes, writes one whose message starts `(combined from similar events): `.
+- **A repeated Event is one object.** A recorder folds the same Event into the one it wrote before, counting up `count` or `series.count`, and client-go's, after ten similar Events within ten minutes, writes one whose message starts with `(combined from similar events):` and a space.
   So a count other than `"0"` would count objects and not occurrences, and is an error.
   Assert `count` itself for how often.
 - **Events expire.** The API server deletes each about an hour after it was last seen, by its `--event-ttl`.
@@ -1762,7 +1762,7 @@ data:
 
 The text is fixed, read as `grep --fixed-strings` reads it: `.`, `[` and `*` are themselves, so nothing needs escaping.
 It may appear anywhere, across line breaks included, which is the difference from `$jig/lines`.
-Quote the text: in the braces form, an unquoted `,`, `[`, `{` or `: ` is YAML syntax rather than part of it.
+Quote the text: in the braces form, an unquoted `,`, `[`, `{`, or `:` followed by a space, is YAML syntax rather than part of it.
 
 A number or a bool is matched as its text, as `$jig/regex` does, so `{$jig/contains: "44"}` passes on `8443`.
 A mapping, a list or `null` fails.
@@ -2307,7 +2307,7 @@ It does not change which combinations run: without `--all` or a preset it is sti
 The attempts go into one queue with `--parallel` deciding how many run at once, every combination once before any runs a second time, so a run cut short has covered as many combinations as it could.
 After the per-combination rows, the run prints one line per combination, those with a failed attempt first:
 
-```
+```text
   3 of 10 failed  zookeeper_version=3.9.5
 ```
 
@@ -2642,6 +2642,7 @@ plan           6 cases, 13 combinations
 
 An `operator` line names what serves each CRD the run applies: the image its pod runs, the digest it resolved to, and the `git_version` it logged when it started.
 `not running in the cluster` means no pod is behind the operator's Service, which is how an operator run from a local build looks, so the line never reports a scaled-down image as the one that ran.
+When the Service itself does not exist, as for the CRDs a removed operator left behind on the cluster, the line says `Service <namespace>/<name> does not exist` in place of `no pod behind Service`.
 How operators are found, and what is recorded in `--report-json`, is in [The operators a run used](operations.md#the-operators-a-run-used).
 
 `directory` is the test directory, marked `(found jig.yaml)` when jig searched for it rather than being given `--test-directory`.
@@ -2757,7 +2758,7 @@ Each of the two reads below waits at most 10 seconds, so an API server that stop
   An exit 0 after the pod's delete request is the exception, because deleting a pod stops every container and that exit is the shutdown.
   One from before the request is still listed.
   A container that has stopped gets the last 10 lines of the log that says why under its line: the previous instance's while it waits in `CrashLoopBackOff` or runs again, its own once it has exited.
-  Lines of `bash -x` trace, those starting with `+ `, are left out of the 10 unless the log has nothing else, because a wrapper script traces its own exit after the product has said why it stopped.
+  Lines of `bash -x` trace, those starting with `+` and a space, are left out of the 10 unless the log has nothing else, because a wrapper script traces its own exit after the product has said why it stopped.
   Init containers included, for at most three containers per failure, crash loops first, each line sanitized and cut to 160 characters.
   A log the kubelet has already discarded, or that cannot be read, leaves the pod's line on its own.
   A log line that differs between combinations, such as a timestamp, keeps them from counting as the [same failure](#when-a-task-fails).

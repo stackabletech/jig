@@ -153,7 +153,8 @@ pub enum Mismatch {
         wanted: String,
     },
     /// stackablectl does not report it, and a Service of that name outside
-    /// [`OPERATOR_NAMESPACE`] serves its CRDs, such as one a local build deployed.
+    /// [`OPERATOR_NAMESPACE`] serves its CRDs, such as one a local build deployed. A Service that
+    /// is gone, as the CRDs a removed operator left behind still name it, does not count.
     Elsewhere { operator: String, service: String },
     /// stackablectl reports it at the wanted version, and every running pod of its Helm release
     /// that logs a version logs another one, such as a build Tilt deployed over the release.
@@ -296,12 +297,13 @@ pub async fn ensure(
         for operator in missing.keys() {
             let service = format!("{operator}-operator");
             if let Some(elsewhere) = found.operators.iter().find(|found| {
-                found
-                    .service
-                    .split_once('/')
-                    .is_some_and(|(namespace, name)| {
-                        name == service && namespace != OPERATOR_NAMESPACE
-                    })
+                !found.service_gone
+                    && found
+                        .service
+                        .split_once('/')
+                        .is_some_and(|(namespace, name)| {
+                            name == service && namespace != OPERATOR_NAMESPACE
+                        })
             }) {
                 mismatches.push(Mismatch::Elsewhere {
                     operator: operator.clone(),

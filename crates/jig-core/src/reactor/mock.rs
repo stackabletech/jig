@@ -65,6 +65,8 @@ struct MockState {
     refusals: HashMap<String, (u16, String)>,
     /// Kinds whose `list` is answered with 403.
     forbidden_lists: Vec<String>,
+    /// `Kind/name` of objects whose `get` and `resource_exists` are answered with 403.
+    forbidden_gets: Vec<String>,
     /// `pods` and `warning_events` never return.
     cluster_reads_hang: bool,
     /// How many of the next `create_namespace` calls panic.
@@ -187,6 +189,7 @@ impl MockReactor {
                 patch_hangs: false,
                 refusals: HashMap::new(),
                 forbidden_lists: Vec::new(),
+                forbidden_gets: Vec::new(),
                 cluster_reads_hang: false,
                 panicking_namespace_creations: 0,
                 interrupting_commands: HashSet::new(),
@@ -702,6 +705,12 @@ impl MockReactor {
         self.state().forbidden_lists.push(kind.to_string());
     }
 
+    /// Make `get` and `resource_exists` of `Kind/name` fail with 403, in every namespace, as for an
+    /// identity RBAC does not let read it.
+    pub fn forbid_get(&self, kind: &str, name: &str) {
+        self.state().forbidden_gets.push(format!("{kind}/{name}"));
+    }
+
     /// Make `patch` never return, as an API server that accepts a request and never answers.
     pub fn hang_patches(&self) {
         self.state().patch_hangs = true;
@@ -1018,6 +1027,14 @@ impl Reactor for MockReactor {
         if state.interrupting_gets.contains(&format!("{kind}/{name}")) {
             crate::interrupt::mark_interrupted();
         }
+        if state.forbidden_gets.contains(&format!("{kind}/{name}")) {
+            return Err(anyhow::Error::new(super::Refused {
+                request: format!("failed to get {kind}/{name}"),
+                code: 403,
+                reason: "Forbidden".to_string(),
+                message: format!("{kind} {name} is forbidden"),
+            }));
+        }
 
         if let Some((ready_at, value)) = state.delayed_resources.get(&key) {
             return if Instant::now() >= *ready_at {
@@ -1294,7 +1311,11 @@ impl Reactor for MockReactor {
         kind: &str,
         name: &str,
     ) -> Result<bool> {
-        Ok(self.get(namespace, api_version, kind, name).await.is_ok())
+        match self.get(namespace, api_version, kind, name).await {
+            Ok(_) => Ok(true),
+            Err(e) if e.downcast_ref::<super::Refused>().is_some() => Err(e),
+            Err(_) => Ok(false),
+        }
     }
 
     async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()> {

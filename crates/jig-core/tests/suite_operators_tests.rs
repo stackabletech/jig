@@ -407,6 +407,44 @@ async fn an_operator_serving_its_crds_from_another_namespace_refuses_the_run() {
     assert_eq!(reactor.command_log(), [INSTALLED]);
 }
 
+/// An operator removed from another namespace leaves behind the CRDs it registered, whose webhook
+/// still names its Service there.
+#[tokio::test]
+async fn a_crd_naming_a_service_gone_from_another_namespace_does_not_refuse_the_install() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(INSTALLED, 0, "{}", "");
+    let install = "stackablectl operator install 'zookeeper=0.0.0-dev' --no-cache";
+    reactor.set_command_result(install, 0, "", "");
+    reactor.set_resource(
+        "apiextensions.k8s.io/v1",
+        "CustomResourceDefinition",
+        "things.zookeeper.stackable.tech",
+        yaml(
+            "metadata: {name: things.zookeeper.stackable.tech}
+spec:
+  group: zookeeper.stackable.tech
+  conversion:
+    webhook:
+      clientConfig:
+        service: {namespace: default, name: zookeeper-operator}",
+        ),
+    );
+
+    let (outcome, _) = ensure_on(
+        &reactor,
+        &versions(&[("zookeeper", "0.0.0-dev")]),
+        Duration::from_millis(200),
+    )
+    .await;
+
+    assert_eq!(
+        format!("{:#}", outcome.unwrap_err()),
+        "the suite's operators did not start: zookeeper-operator: serves no CRD yet, waiting for \
+         0.0.0-dev"
+    );
+    assert_eq!(reactor.command_log(), [INSTALLED, install]);
+}
+
 #[tokio::test]
 async fn an_operator_that_never_runs_its_version_fails_naming_what_it_runs() {
     let reactor = MockReactor::new();
@@ -849,6 +887,52 @@ spec: {group: zookeeper.stackable.tech}",
         &reactor,
         &versions(&[("zookeeper", "25.11.0")]),
         Duration::from_secs(2),
+    )
+    .await;
+
+    assert!(matches!(outcome, Ok(Outcome::Ready { .. })), "{outcome:?}");
+}
+
+/// A CRD a removed local build registered still names its Service, which is gone, and leads to no
+/// operator, so the release's pods are looked for as they are for the CRDs without a webhook.
+#[tokio::test]
+async fn a_crd_naming_a_service_that_is_gone_leaves_the_operator_to_its_helm_release() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(
+        INSTALLED,
+        0,
+        &installed_json(&[("zookeeper", "25.11.0")]),
+        "",
+    );
+    reactor.set_resource(
+        "apiextensions.k8s.io/v1",
+        "CustomResourceDefinition",
+        "zookeeperclusters.zookeeper.stackable.tech",
+        yaml(
+            "metadata: {name: zookeeperclusters.zookeeper.stackable.tech}
+spec: {group: zookeeper.stackable.tech}",
+        ),
+    );
+    reactor.set_resource(
+        "apiextensions.k8s.io/v1",
+        "CustomResourceDefinition",
+        "zookeeperznodes.zookeeper.stackable.tech",
+        yaml(
+            "metadata: {name: zookeeperznodes.zookeeper.stackable.tech}
+spec:
+  group: zookeeper.stackable.tech
+  conversion:
+    webhook:
+      clientConfig:
+        service: {namespace: default, name: zookeeper-operator}",
+        ),
+    );
+    released_pod(&reactor, "zookeeper", "25.11.0");
+
+    let (outcome, _) = ensure_on(
+        &reactor,
+        &versions(&[("zookeeper", "25.11.0")]),
+        Duration::from_millis(300),
     )
     .await;
 
