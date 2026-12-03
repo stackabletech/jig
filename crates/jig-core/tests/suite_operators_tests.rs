@@ -12,6 +12,7 @@ use jig_core::{
     config::{Config, TestCase},
     exclusive::{Conflict, NAMESPACE, RunLease, VERSIONS_KEY, lease_name},
     reactor::{MockReactor, Reactor},
+    release,
     suite_operators::{
         Mismatch, Outcome, case_refusal, ensure, install_command, installed_command,
         mismatch_advice, parse_installed, stackablectl_refusal, wanted, wanted_at_release,
@@ -739,6 +740,63 @@ async fn a_release_stackablectl_cannot_describe_is_a_failure_not_a_refusal() {
     assert_eq!(
         format!("{:#}", failed.unwrap_err()),
         "stackablectl release describe '26.11' -o json --no-cache exited 1: no release '26.11'"
+    );
+}
+
+#[tokio::test]
+async fn stackablectl_s_update_notice_after_the_json_is_ignored() {
+    let notice = "\n\nThe current stackablectl version (1.5.2) is out-of-date. The latest version \
+                  available is 1.5.3\n";
+    let zookeeper = ["zookeeper".to_string()];
+    let reactor = MockReactor::new();
+    reactor.set_command_result(
+        INSTALLED,
+        0,
+        &(installed_json(&[("zookeeper", "26.11.0")]) + notice),
+        "",
+    );
+    running_operator(&reactor, "zookeeper", "stackable-operators", "26.11.0");
+    reactor.set_command_result(
+        DESCRIBE_26_11,
+        0,
+        &format!(r#"{{"products":{{"zookeeper":{{"operatorVersion":"26.11.0"}}}}}}{notice}"#),
+        "",
+    );
+
+    let (installed, _) = ensure_on(
+        &reactor,
+        &versions(&[("zookeeper", "26.11.0")]),
+        Duration::from_secs(2),
+    )
+    .await;
+    let described = at_26_11(&reactor, &versions(&[("zookeeper", "0.0.0-dev")]), &[], &[])
+        .await
+        .expect("the release's versions should be read from the JSON before the notice");
+
+    assert_eq!(
+        installed.expect("the installed operators should be read from the JSON before the notice"),
+        Outcome::Ready {
+            installed: BTreeMap::new(),
+            present: versions(&[("zookeeper", "26.11.0")]),
+        }
+    );
+    assert_eq!(described, Ok(versions(&[("zookeeper", "26.11.0")])));
+    assert_eq!(
+        parse_installed("true \nno JSON").map_err(|error| format!("{error:#}")),
+        Err(
+            "stackablectl did not list the installed operators as JSON: invalid type: boolean \
+             `true`, expected a map at line 1 column 4"
+                .to_string()
+        )
+    );
+    assert_eq!(
+        release::versions("true \nno JSON", "26.11", &zookeeper)
+            .map_err(|error| format!("{error:#}")),
+        Err(
+            "stackablectl did not describe release 26.11 as JSON: invalid type: boolean `true`, \
+             expected a map at line 1 column 4"
+                .to_string()
+        )
     );
 }
 

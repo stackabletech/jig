@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- `jig run` no longer fails on `jig.yaml`'s `operators:`, `--release`, a case's `operators:` or an `operators:` step when an out-of-date stackablectl prints its update notice after the JSON ([#33]).
+
+[#33]: https://github.com/stackabletech/jig/pull/33
+
 ## [0.1.0] - 2026-12-02
 
 The first release of jig, a Kubernetes integration-test runner for the Stackable Data Platform (SDP) operators that replaces kuttl.

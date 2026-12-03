@@ -116,13 +116,10 @@ pub fn installed_command() -> String {
 /// A release Helm marks `failed` is left out: its version names a chart that did not install, so
 /// counting it would wait for an operator that is not coming, and lose the install's own error.
 pub fn parse_installed(output: &str) -> Result<BTreeMap<String, String>> {
-    let installed: serde_json::Value = serde_json::from_str(output)
+    let releases = crate::release::first_json_object(output)
         .context("stackablectl did not list the installed operators as JSON")?;
-    let releases = installed
-        .as_object()
-        .context("stackablectl did not list the installed operators as a JSON object")?;
     let mut versions = BTreeMap::new();
-    for (release, details) in releases {
+    for (release, details) in &releases {
         if details.get("status").and_then(serde_json::Value::as_str) == Some("failed") {
             continue;
         }
