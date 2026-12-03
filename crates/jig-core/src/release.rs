@@ -13,6 +13,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
+use serde::Deserialize;
 use yaml_serde::Value;
 
 use crate::reactor::{KindRef, Reactor, ResourceRef, Stdin, shell_quote};
@@ -115,14 +116,11 @@ pub(crate) fn stackablectl_on(path: &OsStr) -> bool {
 }
 
 /// The JSON object stackablectl's `-o json` output starts with. An out-of-date stackablectl prints
-/// an update notice after it. Blank output holds no value, so it is parsed whole for its error.
+/// an update notice after it.
 pub(crate) fn first_json_object(
     output: &str,
 ) -> serde_json::Result<serde_json::Map<String, serde_json::Value>> {
-    serde_json::Deserializer::from_str(output)
-        .into_iter()
-        .next()
-        .unwrap_or_else(|| serde_json::from_str(output))
+    serde_json::Map::deserialize(&mut serde_json::Deserializer::from_str(output))
 }
 
 /// The operator version `release` names for each of `operators`, from the output of

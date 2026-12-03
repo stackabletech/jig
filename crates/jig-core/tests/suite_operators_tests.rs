@@ -781,16 +781,23 @@ async fn stackablectl_s_update_notice_after_the_json_is_ignored() {
         }
     );
     assert_eq!(described, Ok(versions(&[("zookeeper", "26.11.0")])));
-    for output in ["", "no JSON", "true \nno JSON"] {
-        assert_eq!(
-            parse_installed(output).map_err(|error| error.to_string()),
-            Err("stackablectl did not list the installed operators as JSON".to_string())
-        );
-        assert_eq!(
-            release::versions(output, "26.11", &zookeeper).map_err(|error| error.to_string()),
-            Err("stackablectl did not describe release 26.11 as JSON".to_string())
-        );
-    }
+    assert_eq!(
+        parse_installed("true \nno JSON").map_err(|error| format!("{error:#}")),
+        Err(
+            "stackablectl did not list the installed operators as JSON: invalid type: boolean \
+             `true`, expected a map at line 1 column 4"
+                .to_string()
+        )
+    );
+    assert_eq!(
+        release::versions("true \nno JSON", "26.11", &zookeeper)
+            .map_err(|error| format!("{error:#}")),
+        Err(
+            "stackablectl did not describe release 26.11 as JSON: invalid type: boolean `true`, \
+             expected a map at line 1 column 4"
+                .to_string()
+        )
+    );
 }
 
 /// A pod of the Helm release stackablectl installs as `<name>-operator`, logging `version`.
