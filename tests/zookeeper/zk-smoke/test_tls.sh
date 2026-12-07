@@ -10,10 +10,8 @@
 # `without-cert` and `untrusted-cert` are refusals, and the step's `rejected:` names the alert the
 # servers send; `server-cert` is their control.
 #
-# Ported from zookeeper-operator tests/templates/kuttl/smoke/test_tls.sh.j2. Upstream's refusal
-# presents the quorum keystore together with the quorum truststore, which does not trust the client
-# port's certificate, so the client gives up before the servers see a certificate, and the check
-# passes with client authentication off.
+# Each refusal trusts the servers' certificate. A client that does not trust it gives up before
+# the servers see a certificate, so its refusal passes with client authentication off.
 set -euo pipefail
 
 server=$1

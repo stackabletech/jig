@@ -1,5 +1,3 @@
-# Level with stackabletech/zookeeper-operator `tests/` at commit e1c8707e90 (2026-11-24).
-#
 # Needs zookeeper-operator 26.11.0 or a build from main since then. On 26.7.0, zk-smoke fails its
 # zoo.cfg assertion, which expects the auto-purge defaults of stackabletech/zookeeper-operator#1068.
 #
