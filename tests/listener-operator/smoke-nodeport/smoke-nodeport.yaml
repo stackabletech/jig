@@ -2,8 +2,10 @@
 # its Listener reports.
 #
 # How it checks:
-# - The pods are reached on every cluster. The Hostname combination is expected to fail on
-#   OpenShift, because hostname resolution does not work on Stackable's OKD clusters.
+# - The pods are reached through their addresses, except with `address_type=Hostname` on OpenShift,
+#   where hostname resolution does not work on Stackable's OKD clusters. That combination still checks
+#   the addresses' shape and what the PodListeners record, and reports the reachability task as
+#   skipped.
 # - The address has to have the shape of its type, an IP or a hostname, on both pods.
 # - Each pod's listener volume, which is what a product reads its address from, has to record the
 #   address and port its Listener reports, and so does its PodListeners. Curling the address in the
@@ -62,6 +64,17 @@ tasks:
       port1: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: listener-nginx-long-name-approaching-k8s-limits-1, field: "status.ingressAddresses[0].ports.http"}
     steps:
       - manifests: podlisteners.yaml
+
+  - id: reach-pods
+    needs: [check-addresses]
+    if: not (facts.cluster.openshift and dimensions.address_type == "Hostname")
+    timeout: 1m
+    vars:
+      address0: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: listener-nginx-long-name-approaching-k8s-limits-0, field: "status.ingressAddresses[0].address"}
+      address1: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: listener-nginx-long-name-approaching-k8s-limits-1, field: "status.ingressAddresses[0].address"}
+      port0: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: listener-nginx-long-name-approaching-k8s-limits-0, field: "status.ingressAddresses[0].ports.http"}
+      port1: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: listener-nginx-long-name-approaching-k8s-limits-1, field: "status.ingressAddresses[0].ports.http"}
+    steps:
       # Each pod has to answer at the address and port its Listener reports, and its listener
       # volume has to record that same address and port.
       - check:
