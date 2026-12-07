@@ -4,14 +4,15 @@
 # CONTROLLER listener, a client with a keytab produces and consumes through GSSAPI, and adding two
 # controllers and removing them again changes the voter set, not only the StatefulSet.
 #
-# Also checked:
-# - The client is the Kafka tools, since librdkafka 1.7.0 in kcat misreads Kafka 4's API versions.
-#   The round trip reads back the record it wrote.
+# How it checks:
+# - The round trip reads back the record it wrote. The client is the Kafka tools, since librdkafka
+#   1.7.0 in kcat misreads Kafka 4's API versions.
 # - The SASL PLAIN refusal: the brokers turn down SASL PLAIN and name GSSAPI as their only mechanism.
 # - The voter count before scaling, and the round trip again after it.
 # - Scaling is a patch of `replicas`, so the rest of the cluster, `brokerListenerClass` and the 30s
 #   graceful shutdown included, stays as it is and the brokers are not rolled for anything else.
-# - No Vector agent, as in `kerberos`.
+#
+# There is no Vector agent, as in `kerberos`.
 #
 # What tells each dimension's values apart:
 # - kerberos_realm: the client logs in to that realm, and the KDC knows no other.

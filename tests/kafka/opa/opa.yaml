@@ -4,13 +4,14 @@
 # The claim: ZooKeeper-mode brokers with Kerberos authentication and OPA authorization let the
 # principal `developer` do what the policy grants and refuse the rest.
 #
-# Also checked:
+# How it checks:
 # - Each access claim is its own check in one client pod, as in `opa-kraft`, creating and deleting a
 #   topic included.
 # - A refused record has to be refused by the authorizer. Any failure of the client, or any
 #   "Delivery failed", would also pass a broker that refuses everything.
-# - The policy also grants `developer` IDEMPOTENT_WRITE, which the Java producer needs.
-# - No Vector aggregator, as in `opa-kraft`: nothing here reads OPA's logs.
+#
+# The policy also grants `developer` IDEMPOTENT_WRITE, which the Java producer needs. There is no
+# Vector aggregator, as in `opa-kraft`: nothing here reads OPA's logs.
 #
 # What tells each dimension's values apart:
 # - use_opa_tls: the brokers' OPA URL is `https` with it and `http` without, in check-opa-url. Every

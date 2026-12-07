@@ -8,21 +8,21 @@
 # `client_security` is one dimension of three values, not a TLS flag times a client-auth flag, and
 # jig.yaml says why.
 #
-# Also checked:
-# - Plaintext gets a check too.
+# How it checks:
+# - Every `client_security` value gets checks, plaintext included.
 # - client-assert.yaml, the protocol and port the operator configures.
 # - A record round trip.
 # - Each refusal fails only for its own reason. The wrong-certificate check keeps the truststore
 #   that trusts the brokers, so the client shows its certificate, and the no-certificate check
 #   speaks TLS.
-# - No plaintext request to the server-TLS port: a plaintext client sees only a dropped connection,
-#   as it would from a dead port, and client-assert.yaml and the TLS round trip already show the
-#   listener speaks TLS.
 # - The refusals run from a client pod (../tls-client.yaml) with the round trip as their control,
 #   not inside a broker with the broker's own certificate. The scripts are copied in by `program:`,
 #   so the brokers need no `test-scripts` mount.
-# - The client-auth SecretClass keeps its CA in the namespace, so runs do not share one.
-# - No Vector agent, as in `kerberos`.
+#
+# No plaintext request goes to the server-TLS port: a plaintext client sees only a dropped
+# connection, as it would from a dead port, and client-assert.yaml and the TLS round trip already
+# show the listener speaks TLS. The client-auth SecretClass keeps its CA in the namespace, so runs
+# do not share one. There is no Vector agent, as in `kerberos`.
 #
 # kafka_version: brokers and client run it. Nothing reads it back.
 dimensions:

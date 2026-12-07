@@ -4,13 +4,14 @@
 # from the Kerberos SecretClass produce and consume through the bootstrap address the discovery
 # ConfigMap publishes, and offer no SASL mechanism but GSSAPI.
 #
-# Also checked:
+# How it checks:
 # - The round trip reads back the record it wrote, in a new consumer group each time, so a record
 #   left by an earlier attempt cannot pass it.
 # - The SASL PLAIN refusal: the brokers turn down SASL PLAIN and name GSSAPI as their only mechanism.
 #   Producing and consuming alone pass with a CLIENT listener that accepts any SASL mechanism.
-# - One long-lived client pod runs every check, see ../kerberos-client.yaml.
-# - No Vector agent. `logging` covers it.
+#
+# One long-lived client pod runs every check, see ../kerberos-client.yaml. There is no Vector agent:
+# `logging` covers it.
 #
 # The Kerberos backend and the broker ListenerClass are fixed, and jig.yaml says why. The KDC has
 # its own ServiceAccount and Role, as the only pod that needs the OpenShift SCC.

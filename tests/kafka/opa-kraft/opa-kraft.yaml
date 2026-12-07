@@ -5,13 +5,14 @@
 # brokers forward to the controllers. Adding a controller and stopping and restarting the whole
 # cluster keep that true.
 #
-# Also checked:
+# How it checks:
 # - Each access claim is its own check in one client pod, so a failure names the claim.
 # - A refused record has to be refused by the authorizer. Any other failure of the producer does
 #   not count.
 # - The round trip reads the record it wrote, in a new consumer group each time, not whatever comes
 #   next.
-# - No Vector aggregator: nothing here reads OPA's logs.
+#
+# There is no Vector aggregator: nothing here reads OPA's logs.
 #
 # What tells each dimension's values apart:
 # - use_opa_tls: the brokers' OPA URL is `https` with it and `http` without, in check-opa-url. Every
