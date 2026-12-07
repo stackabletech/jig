@@ -55,9 +55,17 @@ tasks:
     steps:
       - manifests: hbase.yaml
 
+  # The TSO server runs the Omid image of the same SDP build as HBase, so it moves with the image
+  # the operator picks.
   - id: install-omid
     needs: [install-hbase]
     timeout: 5m
+    vars:
+      hbase_image:
+        apiVersion: apps/v1
+        kind: StatefulSet
+        name: test-hbase-master-default
+        field: spec.template.spec.containers[name=hbase].image
     steps:
       - manifests: omid-tso.yaml
 

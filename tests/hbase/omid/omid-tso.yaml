@@ -42,7 +42,7 @@ spec:
 {%- if dimensions.omid_version.custom_image %}
           image: "{{ dimensions.omid_version.custom_image }}"
 {%- else %}
-          image: oci.stackable.tech/sdp/omid:{{ dimensions.omid_version.version }}-stackable0.0.0-dev
+          image: oci.stackable.tech/sdp/omid:{{ dimensions.omid_version.version }}-stackable{{ vars.hbase_image | split(pat="-stackable") | last }}
 {%- endif %}
           imagePullPolicy: IfNotPresent
           command: [/bin/bash, -x, -euo, pipefail, -c]
