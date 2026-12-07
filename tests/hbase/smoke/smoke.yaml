@@ -8,6 +8,10 @@
 # env is `FILE_LOG_*` from stackabletech/hbase-operator#832 on. HBase 2.6.7 and 3.0.0 and ZooKeeper
 # 3.9.6 have no 26.7.0 images.
 #
+# Each role and its rolegroup set `envOverrides`, and env-assert.yaml reads them from the pods: both
+# arrive, and the rolegroup's value wins where both set the same variable. Nothing in HBase reads
+# these variables, so the pod spec is the whole claim.
+#
 # The Vector agent is off: the `logging` case covers it. There is no chaos monkey step deleting pods
 # under the cluster, because the cluster does not survive it (stackabletech/hbase-operator#404).
 #
@@ -49,6 +53,7 @@ tasks:
     steps:
       - manifests: hbase.yaml
       - manifests: hbase-assert.yaml
+      - manifests: env-assert.yaml
 
   # The rolegroup ConfigMaps name the znode, which the ZooKeeper operator generates per install.
   - id: check-config

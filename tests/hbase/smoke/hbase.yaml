@@ -15,8 +15,16 @@ spec:
   clusterConfig:
     hdfsConfigMapName: test-hdfs
     zookeeperConfigMapName: test-znode
-{%- for role in ["masters", "regionServers", "restServers"] %}
-  {{ role }}:
+{%- for role in [
+    {"field": "masters", "env": "MASTER"},
+    {"field": "regionServers", "env": "REGIONSERVER"},
+    {"field": "restServers", "env": "RESTSERVER"},
+] %}
+  {{ role.field }}:
+    # TEST_VAR is set on the role and on the rolegroup, and the rolegroup's value has to win.
+    envOverrides:
+      TEST_VAR_FROM_ROLE: {{ role.env }}
+      TEST_VAR: {{ role.env }}
     config:
       # The pods' terminationGracePeriodSeconds. The default of 20m is also how long the namespace
       # controller waits between deletion retries, which outlasts a test's teardown.
@@ -24,7 +32,7 @@ spec:
       listenerClass: {{ dimensions.listener_class }}
       logging:
         enableVectorAgent: false
-{%- if role == "restServers" %}
+{%- if role.field == "restServers" %}
       resources:
         memory:
           limit: 1Gi
@@ -32,6 +40,9 @@ spec:
     roleGroups:
       default:
         replicas: 2
+        envOverrides:
+          TEST_VAR_FROM_ROLEGROUP: {{ role.env }}_RG
+          TEST_VAR: {{ role.env }}_RG
 {%- if with_phoenix %}
         configOverrides:
           hbase-site.xml:
