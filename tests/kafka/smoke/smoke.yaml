@@ -1,7 +1,7 @@
 # Brokers in ZooKeeper mode, one replica.
 #
 # The Vector agent is off here. `logging`, the case with an aggregator, asserts the `vector`
-# container's env and resources, and the rolegroup ConfigMap's `vector.yaml`.
+# container's env and resources and that the agent's events arrive.
 dimensions:
   - kafka_version
   - zookeeper_version

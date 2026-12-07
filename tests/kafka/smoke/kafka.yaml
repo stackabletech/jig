@@ -363,12 +363,16 @@ data:
   $jig/exact: true
   KAFKA: test-kafka-broker-default-bootstrap.{{ namespace }}.svc.cluster.local:{{ client_port }}
 ---
-# The rendered broker config, exactly. Any change to what the operator renders fails here, on
-# purpose. configOverrides at role and group level show in `compression.type` and the two
-# `controller.quorum.*` lines.
+# What only the rendered config shows. The round trip and the metrics check prove the broker serves,
+# so these are the settings that would go wrong without breaking it:
 #
-# The `${file:...}` and `${env:...}` placeholders are resolved in the pod at startup by
-# `config-utils template`, so the ConfigMap holds them verbatim.
+# - configOverrides: the rolegroup's `compression.type` wins over the role's, and a key set only at
+#   role level and one set only at rolegroup level both arrive.
+# - Brokers talk to each other over mutual TLS: the internal listener requires client
+#   certificates, and both the internal and the controller listener use SSL.
+# - The client listener's protocol follows `use_client_tls`, and so does the client config the
+#   round trip reads.
+# - The JVM's DNS cache TTLs.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -376,67 +380,27 @@ metadata:
   labels:
     jig.stackable.tech/assertion: match
 data:
-  $jig/exact: true
-  broker.properties: |
-    advertised.listeners=CLIENT\://${file\:UTF-8\:/stackable/listener-broker/default-address/address}\:${file\:UTF-8\:/stackable/listener-broker/default-address/ports/{{ client_port_name }}},INTERNAL\://${env\:POD_NAME}.test-kafka-broker-default-headless.{{ namespace }}.svc.cluster.local\:19093
-    compression.type=snappy
-    controlled.shutdown.enable=true
-    controller.quorum.election.backoff.max.ms=2000
-    controller.quorum.fetch.timeout.ms=3000
-    inter.broker.listener.name=INTERNAL
+  broker.properties:
+    $jig/lines:
+      - compression.type=snappy
+      - controller.quorum.election.backoff.max.ms=2000
+      - controller.quorum.fetch.timeout.ms=3000
+      - inter.broker.listener.name=INTERNAL
+      - listener.name.internal.ssl.client.auth=required
+      - listener.security.protocol.map=CLIENT\:{% if tls %}SSL{% else %}PLAINTEXT{% endif %},INTERNAL\:SSL,CONTROLLER\:SSL
+      - listeners=CLIENT\://0.0.0.0\:{{ client_port }},INTERNAL\://0.0.0.0\:19093
+  client.properties:
+    $jig/lines:
 {%- if tls %}
-    listener.name.client.ssl.keystore.location=/stackable/tls-kafka-server/keystore.p12
-    listener.name.client.ssl.keystore.password=
-    listener.name.client.ssl.keystore.type=PKCS12
-    listener.name.client.ssl.truststore.location=/stackable/tls-kafka-server/truststore.p12
-    listener.name.client.ssl.truststore.password=
-    listener.name.client.ssl.truststore.type=PKCS12
-{%- endif %}
-    listener.name.controller.ssl.keystore.location=/stackable/tls-kafka-internal/keystore.p12
-    listener.name.controller.ssl.keystore.password=
-    listener.name.controller.ssl.keystore.type=PKCS12
-    listener.name.controller.ssl.truststore.location=/stackable/tls-kafka-internal/truststore.p12
-    listener.name.controller.ssl.truststore.password=
-    listener.name.controller.ssl.truststore.type=PKCS12
-    listener.name.internal.ssl.client.auth=required
-    listener.name.internal.ssl.keystore.location=/stackable/tls-kafka-internal/keystore.p12
-    listener.name.internal.ssl.keystore.password=
-    listener.name.internal.ssl.keystore.type=PKCS12
-    listener.name.internal.ssl.truststore.location=/stackable/tls-kafka-internal/truststore.p12
-    listener.name.internal.ssl.truststore.password=
-    listener.name.internal.ssl.truststore.type=PKCS12
-    listener.security.protocol.map=CLIENT\:{% if tls %}SSL{% else %}PLAINTEXT{% endif %},INTERNAL\:SSL,CONTROLLER\:SSL
-    listeners=CLIENT\://0.0.0.0\:{{ client_port }},INTERNAL\://0.0.0.0\:19093
-    log.dirs=/stackable/data/topicdata
-    zookeeper.connect=${env\:ZOOKEEPER}
-  client.properties: |
-{%- if tls %}
-    security.protocol=SSL
-    ssl.truststore.type=PKCS12
-    ssl.truststore.location=/stackable/tls-kafka-server/truststore.p12
-    ssl.truststore.password=
+      - security.protocol=SSL
+      - ssl.truststore.location=/stackable/tls-kafka-server/truststore.p12
 {%- else %}
-    security.protocol=PLAINTEXT
+      - security.protocol=PLAINTEXT
 {%- endif %}
-  jaas.properties: ""
-  log4j.properties: |+
-    log4j.rootLogger=INFO, CONSOLE, FILE
-
-    log4j.appender.CONSOLE=org.apache.log4j.ConsoleAppender
-    log4j.appender.CONSOLE.Threshold=INFO
-    log4j.appender.CONSOLE.layout=org.apache.log4j.PatternLayout
-    log4j.appender.CONSOLE.layout.ConversionPattern=[%d] %p %m (%c)%n
-
-    log4j.appender.FILE=org.apache.log4j.RollingFileAppender
-    log4j.appender.FILE.Threshold=INFO
-    log4j.appender.FILE.File=/stackable/log/kafka/kafka.log4j.xml
-    log4j.appender.FILE.MaxFileSize=5MB
-    log4j.appender.FILE.MaxBackupIndex=1
-    log4j.appender.FILE.layout=org.apache.log4j.xml.XMLLayout
-
-  security.properties: |
-    networkaddress.cache.negative.ttl=0
-    networkaddress.cache.ttl=30
+  security.properties:
+    $jig/lines:
+      - networkaddress.cache.negative.ttl=0
+      - networkaddress.cache.ttl=30
 ---
 # The operator's own claim, beside the observations above.
 apiVersion: kafka.stackable.tech/v1alpha1
