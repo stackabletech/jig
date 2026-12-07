@@ -1,5 +1,5 @@
 #
-# Named `test-opa` rather than `opa`, as upstream, so a default of `opa` in place of the configured
+# Named `test-opa` rather than `opa`, so a default of `opa` in place of the configured
 # ConfigMap would find nothing.
 apiVersion: opa.stackable.tech/v1alpha1
 kind: OpaCluster

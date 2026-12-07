@@ -2,7 +2,7 @@
 # with `credentials.basicAuthSecretName`.
 #
 # `AIRFLOW_CONN_KUBERNETES_IN_CLUSTER` is the connection `sparkapp_dag` submits its SparkApplication
-# through, in upstream's JSON form.
+# through, in Airflow's JSON form.
 apiVersion: airflow.stackable.tech/v1alpha1
 kind: AirflowCluster
 metadata:
@@ -64,8 +64,8 @@ spec:
           AIRFLOW_CONN_KUBERNETES_IN_CLUSTER: '{"conn_type": "kubernetes", "extra": {"extra__kubernetes__in_cluster": true}}'
         replicas: 1
 ---
-# Upstream grants every ServiceAccount on the cluster this through a ClusterRoleBinding. Airflow's
-# tasks are the only callers, and they run as the operator's `airflow-serviceaccount`.
+# A Role, bound to the operator's `airflow-serviceaccount` only, because Airflow's tasks are the only
+# callers.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

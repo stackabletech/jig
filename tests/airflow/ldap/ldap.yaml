@@ -1,5 +1,3 @@
-# Migrated from airflow-operator tests/templates/kuttl/ldap.
-#
 # Needs an airflow-operator from release-26.7 on, by the AirflowCluster it reads. With the 26.7.0
 # operators, run `--set airflow_version=3.0.6`: Airflow 3.3.2 has no 26.7.0 image.
 #
@@ -9,16 +7,16 @@
 # user starts. Over plain LDAP, LDAPS without verification, and LDAPS verified against the server's
 # CA.
 #
-# Not upstream's:
-# - Every login. Upstream never logs in over LDAP: its metrics check takes a token as the database
-#   admin `airflow`, which `/auth/token` hands out under LDAP too (see below).
-# - The fixture's bind over LDAPS. Upstream's runs only a shell assignment and binds nothing.
+# How it checks:
+# - Every login goes over LDAP. A token taken as the database admin `airflow` proves nothing about
+#   LDAP, since `/auth/token` hands it out under LDAP too (see below).
+# - The fixture binds over LDAPS.
 # - config-assert.yaml, which tells the `ldap_authentication` values apart.
 # - refuse-foreign-ca: under `server-verification-tls` the directory restarts with a certificate from
 #   another CA, and the login has to fail on the certificate. A successful login alone would also
 #   pass with verification switched off.
-# - The DAG run, as the directory's user, has to succeed and return its message; upstream accepts a
-#   run still queued.
+# - The DAG run, as the directory's user, has to succeed and return its message. A run still queued
+#   fails.
 #
 # `/auth/token` tries the directory and then Airflow's database, so the admin from
 # `credentialsSecretName` gets an Admin API token under LDAP, where the login form refuses them.
@@ -26,14 +24,10 @@
 # provider 3.1.0 (Airflow 3.2.2 and 3.3.2), `FABAuthManagerLogin.create_token` before (3.0.6). The
 # operator's security guide, "REST API access", relies on it for API clients.
 #
-# The `executor` values make no claim about LDAP; they are upstream's, and each runs the DAG.
+# The `executor` values make no claim about LDAP. Each runs the DAG.
 #
-# Left out:
-# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
-#   set and nothing in the case reads.
-# - The executor pod cleanup: with the Vector agent off, KubernetesExecutor deletes its task pods
-#   itself.
-# - The log endpoint check from the webserver pod; dag_run.py makes it from the test helper.
+# With the Vector agent off, KubernetesExecutor deletes its task pods itself, so nothing cleans them
+# up. dag_run.py checks the log endpoint from the test helper.
 dimensions:
   # Newest only: the LDAP login is Flask-AppBuilder code shipped with each version.
   - airflow_version: last

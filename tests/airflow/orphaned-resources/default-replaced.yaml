@@ -1,5 +1,5 @@
-# The `-headless` Service is asserted alongside upstream's `-metrics`, since the operator creates
-# both for a rolegroup.
+# The `-headless` and the `-metrics` Service are both asserted, since the operator creates both for a
+# rolegroup.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

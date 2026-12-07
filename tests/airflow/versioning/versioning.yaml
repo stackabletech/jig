@@ -1,5 +1,3 @@
-# Migrated from airflow-operator tests/templates/kuttl/versioning.
-#
 # Needs the 26.11 operators, the spark-k8s-operator among them: Airflow 3.3.2 has no image in an
 # earlier release, and the repository's SparkApplication asks for Spark 4.2.0, which 26.11 brings.
 # v1alpha2, and with it the conversion, is there from 26.3.
@@ -9,18 +7,12 @@
 # cluster built from it clones the private repository stackable-airflow/dags with them and runs a DAG
 # from it.
 #
-# Upstream asserts nothing about the conversion. A credential lost in it still fails upstream,
-# because the repository is private and no pod gets past its clone, but a conversion of anything
-# else in the object would not. conversion-assert.yaml reads the object as both versions.
-# Upstream's dag_metrics.py also triggers a new run on every retry and reads two metrics by
-# substring; here the run is triggered once and has to succeed.
+# A credential lost in the conversion fails the clone, because the repository is private, but a
+# conversion of anything else in the object would go unnoticed, so conversion-assert.yaml reads the
+# object as both versions. The DAG run is triggered once and has to succeed.
 #
-# Left out:
-# - 70-assert.yaml.j2, the worker log endpoint check: it is Celery-only and the case has no
-#   `executor` dimension, so upstream renders it to no command.
-# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
-#   set and nothing in the case reads, and the executor pod cleanup: with the Vector agent off,
-#   KubernetesExecutor deletes its task pods itself.
+# The case has no `executor` dimension, so there is no worker log endpoint check, which applies to
+# Celery only. With the Vector agent off, KubernetesExecutor deletes its task pods itself.
 dimensions:
   - airflow_version: last
 

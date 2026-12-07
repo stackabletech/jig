@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Migrated from 11-kill-scheduler.yaml.j2. Kills the scheduler process with SIGKILL, leaving the
-# container's start script and the DAG processor it started alongside running.
+# Kills the scheduler process with SIGKILL, leaving the container's start script and the DAG
+# processor it started alongside running.
 set -euo pipefail
 
 scheduler_killed=false

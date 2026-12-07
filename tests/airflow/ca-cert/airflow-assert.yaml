@@ -1,5 +1,5 @@
-# Migrated from 30-assert.yaml.j2. Every pod clones the repository in its init container before
-# Airflow starts, so a ready StatefulSet is one whose clone through the proxy succeeded.
+# Every pod clones the repository in its init container before Airflow starts, so a ready
+# StatefulSet is one whose clone through the proxy succeeded.
 ---
 apiVersion: airflow.stackable.tech/v1alpha2
 kind: AirflowCluster

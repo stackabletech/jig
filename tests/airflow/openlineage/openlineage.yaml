@@ -1,5 +1,3 @@
-# Migrated from airflow-operator tests/templates/kuttl/openlineage.
-#
 # Needs the 26.11 operators: `clusterConfig.lineage` and the OpenLineageConnection are new in 26.11,
 # and Airflow 3.3.2 has no image in an earlier release.
 #
@@ -9,17 +7,16 @@
 # lineage namespace. Over TLS Airflow verifies the receiver against the CA of the connection's
 # SecretClass, and with credentials it sends their token.
 #
-# Upstream passes once the receiver's whole log contains the DAG's ID and the word COMPLETE
-# (check_lineage.py:62). The scheduler's COMPLETE event of the DAG run satisfies both, so upstream
-# passes with workers or task pods that send no lineage at all, which is the executor dimension's
-# whole point. Here each event is matched by its job, its run and its fields. Upstream also triggers
-# the DAG again on every retry of its script, and its health check passes on any answer from the
-# webserver, since it names no component.
+# Each event is matched by its job, its run and its fields. Matching the receiver's whole log for the
+# DAG's ID and the word COMPLETE would pass on the scheduler's COMPLETE event of the DAG run alone,
+# with workers or task pods that send no lineage at all, which is the executor dimension's whole
+# point. The DAG is triggered once, not again on every retry of the check, and the health check
+# names its components.
 #
-# Not upstream's:
-# - The task declares an inlet and an outlet, so its event carries datasets. Upstream's has none.
-# - `lineage.namespace` is set, so the namespace on the events shows the setting arrived. Upstream
-#   leaves the default `default`, which is also the OpenLineage client's own.
+# How it checks:
+# - The task declares an inlet and an outlet, so its event carries datasets.
+# - `lineage.namespace` is set, so the namespace on the events shows the setting arrived. The
+#   default, `default`, is also the OpenLineage client's own.
 # - `check-transport` asks Airflow's OpenLineage client where it sends, whether it verifies the
 #   server and how it authenticates. Events arriving over TLS do not show that the client verified
 #   anything, because `verify: false` delivers them too.
@@ -29,12 +26,9 @@
 # `openlineage_use_auth` by `check-transport`, and by the receiver, which serves only TLS and keeps
 # nothing sent without the token when they are on.
 #
-# Left out:
-# - Upstream's Role, RoleBinding and ServiceAccount for the receiver, which grant only OpenShift's
-#   privileged SCC, for the receiver's fixed user. receiver.yaml sets the user only off OpenShift.
-# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
-#   set and nothing in the case reads, and the executor pod cleanup: with the Vector agent off,
-#   KubernetesExecutor deletes its task pods itself.
+# The receiver has no Role, RoleBinding or ServiceAccount: receiver.yaml sets its fixed user only off
+# OpenShift. With the Vector agent off, KubernetesExecutor deletes its task pods itself, so nothing
+# cleans them up.
 dimensions:
   - airflow_version: last
   - executor

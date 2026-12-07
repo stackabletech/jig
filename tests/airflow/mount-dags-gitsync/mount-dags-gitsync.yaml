@@ -1,27 +1,19 @@
-# Migrated from airflow-operator tests/templates/kuttl/mount-dags-gitsync.
-#
 # Needs the 26.11 operators, the spark-k8s-operator among them: Airflow 3.3.2 has no image in an
 # earlier release, and the repository's SparkApplication asks for Spark 4.2.0, which 26.11 brings.
 #
 # The claim: git-sync clones the private repository stackable-airflow/dags with the credentials of
 # the `git_access` value, Airflow parses `sparkapp_dag` from the clone, and a run of it submits a
-# SparkApplication that succeeds. Upstream triggers the run and checks two metrics with a function
-# whose result it ignores, so it passes with a DAG that never ran. Upstream's ClusterRoleBinding,
-# which lets every ServiceAccount on the cluster create SparkApplications, is a Role here.
+# SparkApplication that succeeds. Triggering the run and reading metrics alone would pass with a DAG
+# that never ran. Only the operator's ServiceAccount may create SparkApplications, through a Role.
 #
 # What tells the `executor` values apart: worker-assert.yaml for Celery, `check-task-pod-template`
 # for the KubernetesExecutor, whose task pods also need git-sync to find the DAG at all. The Celery
-# combinations set `branch` and `wait`, as upstream does, and worker-assert.yaml sees them arrive.
+# combinations set `branch` and `wait`, and worker-assert.yaml sees them arrive.
 # The `git_access` values differ in which credentials git-sync is given, which both of those check,
 # and the clone fails without them, since the repository is private.
 #
-# Left out:
-# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
-#   set and nothing in the case reads.
-# - The executor pod cleanup: with the Vector agent off, KubernetesExecutor deletes its task pods
-#   itself.
-# - The log endpoint check from the webserver pod, which the smoke and mount-dags-configmap cases
-#   make through dag_run.py.
+# With the Vector agent off, KubernetesExecutor deletes its task pods itself. The smoke and
+# mount-dags-configmap cases check the log endpoint through dag_run.py.
 dimensions:
   - airflow_version: last
   - executor

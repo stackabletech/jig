@@ -32,7 +32,7 @@ assert redirect.status_code == 308 and redirect.headers.get("location") == expec
     f"{base}/auth/login with X-Forwarded-Proto: https got HTTP {redirect.status_code} to "
     f"{redirect.headers.get('location')}, expected 308 to {expected}"
 )
-# Upstream's log endpoint check. A 403 shows the server is up and wants the token the webserver holds.
+# The log endpoint. A 403 shows the server is up and wants the token the webserver holds.
 if executor == "celery":
     log_server = requests.get("http://airflow-worker-default-headless:8793/log", timeout=30)
     assert log_server.status_code == 403, (

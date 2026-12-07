@@ -1,4 +1,3 @@
-# Migrated from 30_airflow-cluster.yaml.j2.
 apiVersion: airflow.stackable.tech/v1alpha2
 kind: AirflowCluster
 metadata:

@@ -1,5 +1,3 @@
-# Migrated from airflow-operator tests/templates/kuttl/ca-cert.
-#
 # Needs the 26.11 operators: Airflow 3.3.2 has no image in an earlier release. `tls` on `dagsGitSync`
 # is there from 26.7, so `--set airflow_version=3.0.6` runs it against the 26.7.0 operators.
 #
@@ -8,20 +6,9 @@
 # certificate is refused with a certificate error, and one given the CA that did clones the private
 # repository stackable-airflow/dags through the proxy and parses a DAG from it.
 #
-# Upstream's positive half stops at the StatefulSets being ready and grepping the sidecar's log, so
-# nothing shows that a DAG from the clone reached Airflow; `check-dag` does. Upstream's CA and
-# certificates come from a Job running openssl, its SecretClass is a `k8sSearch` one, and its
-# SecretClass names are fixed, which keeps two runs of the case off one cluster; git-proxy.yaml says
-# why autoTls stands in.
-#
-# Left out:
-# - Upstream's Role, RoleBinding and ServiceAccount, which only its certificate Job used.
-# - Upstream's git-sync-ssh Secret: nothing here clones over SSH. The suite's git-credentials.yaml
-#   still creates it.
-# - The test helper's StatefulSet from upstream: the suite's test-helper.yaml is the same pod.
-# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
-#   set and nothing in the case reads, and the executor pod cleanup, which the Vector agent being
-#   off makes unnecessary. No DAG runs here either.
+# Ready StatefulSets and the sidecar's log do not show that a DAG from the clone reached Airflow.
+# `check-dag` does. The SecretClass names carry the namespace, so two runs of the case can share a
+# cluster, and git-proxy.yaml says why autoTls generates the CA.
 dimensions:
   - airflow_version: last
 
@@ -61,7 +48,7 @@ tasks:
           container: git-sync-0-init
           contains: ["SSL certificate problem: unable to get local issuer certificate"]
 
-  # Upstream deletes it without waiting for it to go, as here. Its pods never get past their init
+  # Deleted without waiting for it to go. Its pods never get past their init
   # containers, so they only hold their resource requests.
   - id: install-airflow
     needs: [check-wrong-cert]

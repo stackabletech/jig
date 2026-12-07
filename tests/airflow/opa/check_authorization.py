@@ -57,7 +57,7 @@ granted("GET", "variables/myVar")
 granted("GET", "assets")
 assets = requests.get(f"{API}/assets", headers=headers["jane.doe"], timeout=30).json()["assets"]
 assert assets, "The example DAGs declare no assets"
-# Upstream assumes an id; the ids follow the order the example DAGs are parsed in.
+# Looked up, because the ids follow the order the example DAGs are parsed in.
 granted("GET", f"assets/{assets[0]['id']}")
 granted("GET", "providers")
 

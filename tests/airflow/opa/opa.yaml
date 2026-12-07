@@ -1,5 +1,3 @@
-# Migrated from airflow-operator tests/templates/kuttl/opa.
-#
 # Needs an airflow-operator and an opa-operator from release-26.7 on, by the AirflowCluster it reads.
 # With the 26.7.0 operators, run `--set opa_version=1.16.2,airflow_version=3.0.6`: OPA 1.20.2 and
 # Airflow 3.3.2 have no 26.7.0 image.
@@ -7,23 +5,14 @@
 # The claim: with `authorization.opa`, every request to Airflow's API is decided by the policy in
 # the configured ConfigMap's OPA, for each user and each request, in place of Airflow's own roles.
 #
-# Not upstream's:
+# How it checks:
 # - Every refusal asserts the answer's body, and jane.doe is refused requests the policy does not
 #   name for her, so the policy is shown to decide per request and not per user.
-# - `is_authorized_view` is asked through GET /api/v2/providers, with a rule of its own. Upstream
-#   opens `/home` as each user and expects 200 for both, which is what any policy gives: Airflow 3
-#   asks for no view called WEBSITE.
-# - The asset is looked up by id from the list. Upstream assumes id 3.
-#
-# Left out:
-# - `WTF_CSRF_ENABLED: "False"` on the webserver, which let upstream's `/home` check post the login
-#   form without a token. Nothing here posts a form.
-# - Upstream's Redis credentials Secret, which no role reads in a KubernetesExecutor cluster. The
-#   suite's credentials.yaml still creates it.
-# - The test helper's `tls` volume and REQUESTS_CA_BUNDLE: every request here is plain HTTP.
-# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
-#   set and nothing in the case reads, and the executor pod cleanup, which the Vector agent being
-#   off makes unnecessary.
+# - `is_authorized_view` is asked through GET /api/v2/providers, with a rule of its own. Opening
+#   `/home` as each user gets 200 under any policy: Airflow 3 asks for no view called WEBSITE.
+# - The asset is looked up by id from the list.
+# - `WTF_CSRF_ENABLED` stays on, since nothing here posts a form, and the test helper has no `tls`
+#   volume, since every request here is plain HTTP.
 dimensions:
   # Every version: the OPA auth manager ships inside each Airflow image.
   - airflow_version
@@ -60,7 +49,7 @@ tasks:
     needs: [install-airflow, test-helper]
     timeout: 5m
     steps:
-      # As upstream. Airflow 3.0.6's `/auth/fab/v1/users` takes no API token, only a browser session.
+      # With the CLI: Airflow 3.0.6's `/auth/fab/v1/users` takes no API token, only a browser session.
       - run: |
           kubectl -n {{ namespace }} exec airflow-webserver-default-0 -c airflow -- airflow users create \
             --username jane.doe --firstname Jane --lastname Doe --email jane.doe@stackable.tech \

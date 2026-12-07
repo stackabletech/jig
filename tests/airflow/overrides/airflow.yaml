@@ -1,9 +1,6 @@
 #
-# Upstream runs two clusters, `airflow-celery` and `airflow-kubernetes`, in one namespace on one
-# metadata database, and installs Redis for neither, because its Redis step reads an `executor`
-# dimension the case does not have. Here the `executor` dimension picks one cluster per namespace.
-# The webserver carries both of upstream's webserver overrides, the environment from the first
-# cluster and the resources from the second.
+# The `executor` dimension picks one cluster per namespace. The webserver has both the environment and
+# the resource overrides.
 #
 # Each override is set at role and rolegroup level wherever the roles have rolegroups, so the
 # assertions can tell which level won:

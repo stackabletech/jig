@@ -2,7 +2,7 @@
 # `loadExamples` is off, so the only `example_trigger_target_dag` there is comes from the ConfigMap.
 # Its tasks match the example's, which is what lets `dag_run.py` run it.
 #
-# As upstream, there are no dagProcessors and no triggerers. Without the dagProcessors role the
+# There are no dagProcessors and no triggerers. Without the dagProcessors role the
 # scheduler's container also runs `airflow dag-processor`, so the scheduler's `DAGS_FOLDER` is the
 # one the DAG is parsed from.
 ---

@@ -1,5 +1,4 @@
-# Migrated from 31-assert.yaml.j2's Celery half, read from the running worker rather than counted
-# with grep in its StatefulSet.
+# The Celery worker's git-sync settings, read from the running worker.
 #
 # The cluster-wide volume and the worker's environment override reach both git-sync containers as
 # well as Airflow's, both git-sync containers get the credentials of the `git_access` value, and

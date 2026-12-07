@@ -1,23 +1,16 @@
-# Migrated from airflow-operator tests/templates/kuttl/overrides.
-#
 # Needs the 26.11 operators: Airflow 3.3.2 has no image in an earlier release.
 #
 # The claim: `envOverrides`, `config.resources` and `podOverrides` at role and rolegroup level reach
 # the running webserver and Celery worker pods, the rolegroup's winning, and reach the
 # KubernetesExecutor's task pod template, where an environment override replaces a variable the
-# operator sets rather than adding a second one. Upstream checks the environment only, on the
-# StatefulSets, and the resources only for the task pod template's CPU limit.
+# operator sets rather than adding a second one. Both the environment and the resources are read
+# from the running pods.
 #
 # What tells the `executor` values apart: the worker pods for Celery, the task pod template for the
 # KubernetesExecutor. Nothing here runs a DAG, so a task pod is never started; the template is what
 # Airflow starts one from.
 #
-# Left out:
-# - Upstream's `credentialsSecretName: test-override` environment override on the webserver and the
-#   scheduler, and the Secret `test-override`. It sets an environment variable named after a CRD
-#   field, which overrides nothing, and `ROLE_VAR` already checks a role-level variable.
-# - `exposeConfig: false`, the default, which nothing reads.
-# - The executor pod cleanup: nothing here starts a task pod.
+# Nothing here starts a task pod, so nothing cleans task pods up.
 dimensions:
   - airflow_version: last
   - executor

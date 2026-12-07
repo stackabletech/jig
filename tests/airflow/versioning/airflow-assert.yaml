@@ -1,4 +1,3 @@
-# Migrated from 30-assert.yaml.j2, which asserts the webserver and the scheduler only.
 ---
 apiVersion: airflow.stackable.tech/v1alpha2
 kind: AirflowCluster

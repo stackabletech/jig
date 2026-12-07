@@ -1,9 +1,7 @@
 # MinIO's root credentials, which Airflow's connection `minio_conn` in airflow.yaml carries as well.
 # The Bitnami chart reads `root-user` and `root-password` by name, from `auth.existingSecret`.
 #
-# Upstream labels the Secret for a SecretClass `spark-pi-private-s3-credentials-class` and creates
-# that SecretClass, neither of which anything in the case reads: Airflow gets the credentials from
-# the connection. The Secret's top-level `timeout: 240` is a kuttl field, not a Secret's.
+# No SecretClass reads the Secret: Airflow gets the credentials from the connection.
 apiVersion: v1
 kind: Secret
 metadata:

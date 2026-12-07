@@ -1,4 +1,4 @@
-# Named `test-opa` rather than `opa`, as upstream, so a default of `opa` in place of the configured
+# Named `test-opa` rather than `opa`, so a default of `opa` in place of the configured
 # ConfigMap would find nothing.
 apiVersion: opa.stackable.tech/v1alpha1
 kind: OpaCluster
@@ -194,7 +194,7 @@ data:
     }
 
     # GET /api/v2/providers
-    # Not upstream's. Airflow 3 asks for no view called WEBSITE, so the rule above decides nothing.
+    # Airflow 3 asks for no view called WEBSITE, so the rule above decides nothing.
     is_authorized_view if {
         input.access_view == "PROVIDERS"
 

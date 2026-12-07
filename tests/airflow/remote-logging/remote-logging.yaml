@@ -1,25 +1,18 @@
-# Migrated from airflow-operator tests/templates/kuttl/remote-logging.
-#
 # Needs the 26.11 operators: Airflow 3.3.2 has no image in an earlier release.
 #
 # The claim: with remote logging configured through `envOverrides`, a task's log is written to S3
 # and the webserver reads it back from there, for a task run on a Celery worker as well as in a pod
 # of its own that KubernetesExecutor has deleted by the time the log is read.
 #
-# Upstream triggers the DAG twice, reads the log of whichever run its listing names first and passes
-# when any source of any of its tasks' logs starts with `s3://my-bucket/dag_id=...`
-# (remote-logging-metrics.py:77), so a log that names S3 but holds nothing, or a run that never got
-# past its first task, passes. Here the run is the one `check-dag-run` triggered and saw succeed,
-# the log has to be read from its own S3 key and only from there and has to hold the line the task
-# echoed, and the object has to be in MinIO with that line in it.
+# The run read is the one `check-dag-run` triggered and saw succeed. Its log has to be read from its
+# own S3 key and only from there and has to hold the line the task echoed, and the object has to be
+# in MinIO with that line in it. A log source that merely names S3 would pass on a log holding
+# nothing, or on a run that never got past its first task.
 #
 # What tells the `executor` values apart: `dag_run.py` checks which host each task ran on. Only on
 # KubernetesExecutor is S3 the one place the log can still be read from.
 #
-# Left out:
-# - The SecretClass `spark-pi-private-s3-credentials-class`; minio.yaml says why.
-# - Upstream's executor pod cleanup: with the Vector agent off, KubernetesExecutor deletes its task
-#   pods itself.
+# With the Vector agent off, KubernetesExecutor deletes its task pods itself.
 dimensions:
   - airflow_version: last
   - executor

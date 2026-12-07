@@ -1,5 +1,3 @@
-# Migrated from airflow-operator tests/templates/kuttl/cluster-operation.
-#
 # Walks the cluster through running -> paused -> stopped -> running, checking both the CR's own
 # conditions and what actually happened to the StatefulSets. While paused, the scheduler process is
 # killed and its container has to restart. The restart turns database initialisation off, and the
@@ -13,9 +11,8 @@
 # condition also hold for an Airflow whose workers cannot reach the broker, or whose scheduler cannot
 # reach the metadata database.
 #
-# kuttl re-declared the whole AirflowCluster for each transition. Here the cluster is declared once
-# and each transition is a `patch:` step, so what changes between states is the only thing written
-# down.
+# The cluster is declared once and each transition is a `patch:` step, so what changes between
+# states is the only thing written down.
 dimensions:
   # Newest only: the transitions are the operator's.
   - airflow_version: last

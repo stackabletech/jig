@@ -1,5 +1,3 @@
-# Migrated from airflow-operator tests/templates/kuttl/logging.
-#
 # Checks that every Airflow container's log output reaches a Vector aggregator, for automatic and
 # custom log configuration, on both executors. The aggregator's config filters events per pod and
 # container, and `test_log_aggregation.py` fails on any filter that counted nothing. Init containers
@@ -11,9 +9,8 @@
 # Celery worker serves. The `airflow_version` values make the same claim on each version, run on
 # each because the log files are written by the image's own Python logging.
 #
-# Upstream also runs `metrics.py` against both rolegroups here, and that script is what triggers
-# `example_trigger_target_dag`, whose task pods the KubernetesExecutor filters count. Here the trigger
-# is a task of its own, `trigger-dag`, and the metrics are left to `smoke`.
+# `trigger-dag` triggers `example_trigger_target_dag`, whose task pods the KubernetesExecutor filters
+# count. The metrics are left to `smoke`.
 #
 # The agent config includes the `containerdebug` logs, which airflow-operator ships from release-26.11
 # on, so the aggregation check fails against 26.7.0. With the 26.7.0 operators, Airflow 3.3.2 also
@@ -71,9 +68,8 @@ tasks:
     steps:
       - manifests: ../test-helper.yaml
 
-  # Upstream calls the health endpoint twice so the webserver logs more than one request. The
-  # webserver logs its startup anyway, so here it is only the wait for the scheduler and its
-  # dag-processor, which the KubernetesExecutor's task pods depend on.
+  # The wait for the scheduler and its dag-processor, which the KubernetesExecutor's task pods depend
+  # on. The webserver logs its startup, so it needs no requests to have something to ship.
   - id: check-health
     needs: [install-airflow, test-helper]
     timeout: 8m

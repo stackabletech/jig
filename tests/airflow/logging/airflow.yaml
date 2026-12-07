@@ -1,5 +1,3 @@
-# Migrated from 41-install-airflow-cluster.yaml.j2.
-#
 # Two rolegroups per role: `automatic-log-config` configures logging through the CR and runs
 # git-sync, so its pods have the `git-sync-0-init` init container; `custom-log-config` brings its own
 # Python logging config from `airflow-log-config` below.

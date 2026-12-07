@@ -1,5 +1,4 @@
-# Migrated from 30-assert.yaml.j2, with the dag-processor and the triggerer, which upstream deploys
-# and does not assert.
+# Every role is asserted, the dag-processor and the triggerer included.
 ---
 apiVersion: airflow.stackable.tech/v1alpha1
 kind: AirflowCluster

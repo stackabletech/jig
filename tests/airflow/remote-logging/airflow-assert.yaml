@@ -1,5 +1,4 @@
-# Migrated from 40-assert.yaml.j2, defaults for the grace periods and the PodDisruptionBudgets
-# included.
+# Defaults for the grace periods and the PodDisruptionBudgets included.
 ---
 apiVersion: airflow.stackable.tech/v1alpha1
 kind: AirflowCluster

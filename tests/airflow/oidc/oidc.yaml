@@ -1,5 +1,3 @@
-# Migrated from airflow-operator tests/templates/kuttl/oidc.
-#
 # Needs an airflow-operator from release-26.11 on: `trustedProxies` is not in 26.7's AirflowCluster.
 #
 # The claim: Airflow with two OIDC AuthenticationClasses sends a user to Keycloak, takes them back
@@ -7,22 +5,14 @@
 # `userRegistrationRole`. Behind a TLS-terminating proxy that `trustedProxies` names, the same login
 # works and the session cookie is marked Secure. A wrong password leaves the user logged out.
 #
-# Not upstream's:
-# - The wrong password, the role, and the DAG list read with the login's cookie. Upstream checks the
-#   redirects, the names and the cookie's Secure flag.
+# How it checks:
+# - The redirects, the names and the cookie's Secure flag, the wrong password, the role, and the DAG
+#   list read with the login's cookie.
 # - config-assert.yaml, which shows the second provider reaches the config. It cannot be logged in
 #   through: the operator names both providers `keycloak`, and Flask-AppBuilder finds the first.
-#   Upstream says as much in a comment, and checks nothing about keycloak2 at all.
-# - Keycloak 26.8.1, as in the other suites, where upstream pins 23.0.4, and nginx-unprivileged
-#   pinned to a version, where upstream takes `alpine`.
-#
-# Left out:
-# - Keycloak's `KEYCLOAK_ADMIN` login: nothing logs in to Keycloak's admin console.
-# - The test helper's NAMESPACE variable, which upstream's login.py reads; the namespace is an
-#   argument here.
-# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
-#   set and nothing in the case reads, and the executor pod cleanup, which the Vector agent being
-#   off makes unnecessary.
+# - Keycloak 26.8.1, as in the other suites, and nginx-unprivileged pinned to a version. Nothing logs
+#   in to Keycloak's admin console, so it has no admin login.
+# - login.py takes the namespace as an argument.
 consts:
   nginx_version: "1.30.6-alpine"
   keycloaks:

@@ -1,5 +1,4 @@
-# Upstream's cluster, with the example DAGs loaded so a run can be triggered after the restart and
-# after the sweep.
+# The example DAGs are loaded so a run can be triggered after the restart and after the sweep.
 apiVersion: airflow.stackable.tech/v1alpha1
 kind: AirflowCluster
 metadata:

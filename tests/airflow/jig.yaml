@@ -1,5 +1,3 @@
-# Level with stackabletech/airflow-operator `tests/` at commit b29c46767f (2026-11-26).
-#
 # The PostgreSQL and Redis fixtures, the credentials and the helper pod sit here rather than in
 # `smoke/`, because nearly every case uses them. So do the credentials of the private DAG
 # repository, which three cases clone.

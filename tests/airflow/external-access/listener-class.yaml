@@ -1,5 +1,3 @@
-# Upstream creates two more classes, `test-cluster-internal-$NAMESPACE` and
-# `test-external-unstable-$NAMESPACE`, that nothing uses.
 apiVersion: listeners.stackable.tech/v1alpha1
 kind: ListenerClass
 metadata:

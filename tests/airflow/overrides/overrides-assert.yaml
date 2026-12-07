@@ -1,6 +1,5 @@
-# Migrated from 11-assert.yaml and 21-assert.yaml, read from the running pods rather than the
-# StatefulSets, and with the resources, which upstream sets on the webserver and the Celery workers
-# and never checks.
+# Read from the running pods, the environment and the resources the webserver and the Celery workers
+# are given.
 #
 # CPU, from first applied to last: `config` sets the request (`min`) and the limit (`max`), the
 # rolegroup's `min` replacing the role's, then the role's `podOverrides`, then the rolegroup's. So

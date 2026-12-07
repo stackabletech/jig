@@ -3,8 +3,8 @@
 #
 #   check_bind.sh <namespace> <password>
 #
-# Upstream's ldaps:// check runs `bash -c LDAPTLS_CACERT=/tls/ca.crt ldapsearch ...`, where bash runs
-# only the assignment, so it never binds over TLS. This one does.
+# `LDAPTLS_CACERT=... ldapsearch` sets the CA for that one command. Passed to `bash -c` as a single
+# word, bash would run only the assignment and never bind over TLS.
 #
 # ldaps:// names the pod rather than localhost, because the certificate is issued for the pod's
 # names.

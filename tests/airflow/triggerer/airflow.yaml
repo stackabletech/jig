@@ -1,7 +1,7 @@
 #
 # The DAG's one task defers itself to a timer trigger and returns "DONE" from `execute_complete`,
-# which only runs once the triggerer has fired the trigger. The timer is 30 seconds, upstream's 10,
-# so the task stays `deferred` long enough for a check polling every few seconds to see it.
+# which only runs once the triggerer has fired the trigger. The timer is 30 seconds, so the task
+# stays `deferred` long enough for a check polling every few seconds to see it.
 ---
 apiVersion: v1
 kind: ConfigMap

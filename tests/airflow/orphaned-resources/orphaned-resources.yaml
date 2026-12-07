@@ -1,5 +1,3 @@
-# Migrated from airflow-operator tests/templates/kuttl/orphaned-resources.
-#
 # The claim: removing a role, or replacing a rolegroup, removes everything the operator created for
 # it and leaves the rest alone.
 #

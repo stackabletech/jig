@@ -1,7 +1,7 @@
-# Everything the operator built for the removed webserver role has to go. Upstream's 40-errors.yaml
-# lists four objects, and one of them cannot fail: `Service/airflow-webserver-default` is a name the
-# operator never creates. A rolegroup gets a `-headless` and a `-metrics` Service, and both are
-# asserted here, as are the role's Listener and PodDisruptionBudget, which upstream does not name.
+# Everything the operator built for the removed webserver role has to go. A rolegroup gets a
+# `-headless` and a `-metrics` Service, and both are asserted, as are the role's Listener and
+# PodDisruptionBudget. `Service/airflow-webserver-default` is not, because the operator never creates
+# a Service of that name, so its absence proves nothing.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

@@ -1,20 +1,13 @@
-# Migrated from airflow-operator tests/templates/kuttl/mount-dags-configmap.
-#
 # Needs the 26.11 operators: Airflow 3.3.2 has no image in an earlier release.
 #
 # The claim: a DAG file mounted from a ConfigMap through `clusterConfig.volumes` and `volumeMounts`
-# is parsed from the mounted path and runs to success. Upstream sees the success only as the
-# scheduler's `dagrun_duration_success` metric for the DAG's ID; here the run the case starts has to
-# succeed, a task has to return the run's message, and the DAG has to come from the mounted file.
-# On the KubernetesExecutor the run succeeding also shows the executor's pod template carries the
+# is parsed from the mounted path and runs to success. The run the case starts has to succeed, a task
+# has to return the run's message, and the DAG has to come from the mounted file. On the
+# KubernetesExecutor the run succeeding also shows the executor's pod template carries the
 # mount, because a task pod without it finds no DAG file.
 #
-# Left out:
-# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
-#   set and nothing in the case reads.
-# - The executor pod cleanup: with the Vector agent off, KubernetesExecutor deletes its task pods
-#   itself.
-# - The log endpoint check from the webserver pod; dag_run.py makes it from the test helper.
+# With the Vector agent off, KubernetesExecutor deletes its task pods itself. dag_run.py checks the
+# log endpoint from the test helper.
 dimensions:
   - airflow_version: last
   - executor

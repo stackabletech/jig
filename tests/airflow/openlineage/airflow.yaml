@@ -1,6 +1,6 @@
 #
 # `openlineage_test_dag` is mounted into every role from a ConfigMap. Its task declares an inlet and
-# an outlet, which upstream's does not, so its events carry datasets `check_lineage.py` can match.
+# an outlet, so its events carry datasets `check_lineage.py` can match.
 ---
 apiVersion: v1
 kind: ConfigMap

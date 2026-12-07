@@ -3,10 +3,9 @@
 # One filter per pod and container that has to ship events. `test_log_aggregation.py` fails on any
 # `filtered*` transform that counted nothing, so a filter here is a claim that the container's log
 # arrives. That includes every `git-sync-0-init` container: an init container exits within seconds,
-# and losing its output is the failure stackabletech/operator-rs#1336 is about. Upstream filters only
-# the celery worker's init container; the webserver's and scheduler's are added here.
-# `filteredAutomaticLogConfigWebserverPreparedLogs` is added too: upstream mounts the prepared logs
-# but only checks that none of the invalid ones arrive, not that the valid ones do.
+# and losing its output is the failure stackabletech/operator-rs#1336 is about.
+# `filteredAutomaticLogConfigWebserverPreparedLogs` checks that the valid prepared logs arrive, and
+# not only that the invalid ones are dropped.
 ---
 role: Aggregator
 service:

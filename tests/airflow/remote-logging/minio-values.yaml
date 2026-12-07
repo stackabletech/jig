@@ -1,4 +1,4 @@
-# Upstream's helm-bitnami-minio-values.yaml, unchanged. Creates the bucket `my-bucket` the task logs go to.
+# Creates the bucket `my-bucket` the task logs go to.
 global:
   security:
     allowInsecureImages: true # needed starting with Chart version 14.9.0 if modifying images

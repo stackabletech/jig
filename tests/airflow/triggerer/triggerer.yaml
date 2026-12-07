@@ -1,19 +1,16 @@
-# Migrated from airflow-operator tests/templates/kuttl/triggerer.
-#
 # Needs the 26.11 operators: Airflow 3.3.2 has no image in an earlier release.
 #
 # The claim: a task that defers itself is handed to the triggerer, which fires its trigger and
 # resumes it. The task has to be seen `deferred`, then succeed with the value `execute_complete`
 # returns, which no code path reaches without the trigger firing, and the triggerer has to count a
-# fired trigger. Upstream sees the success only as the scheduler's `dagrun_duration_success` metric
-# for the DAG's ID, which a task that never deferred would produce as well.
+# fired trigger. The scheduler's `dagrun_duration_success` metric for the DAG's ID alone would also
+# come from a task that never deferred.
 #
-# The `executor` values are upstream's. On the KubernetesExecutor the resumed task runs in a pod of
+# On the KubernetesExecutor the resumed task runs in a pod of
 # its own, so the run succeeding there also shows the task pod template carries the mounted DAG.
 #
-# Left out: the executor pod cleanup, since with the Vector agent off KubernetesExecutor deletes its
-# task pods itself; the log endpoint check from the webserver pod, which the smoke and
-# mount-dags-configmap cases make through dag_run.py.
+# With the Vector agent off, KubernetesExecutor deletes its task pods itself. The smoke and
+# mount-dags-configmap cases check the log endpoint through dag_run.py.
 dimensions:
   - airflow_version: last
   - executor

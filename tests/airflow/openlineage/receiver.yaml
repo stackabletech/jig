@@ -1,5 +1,4 @@
-# Migrated from 00-rbac.yaml.j2, 10-install-secretclass-auth-connection.yaml.j2 and
-# 11-install-openlineage-receiver.yaml.j2. A stand-in for an OpenLineage backend such as Marquez:
+# A stand-in for an OpenLineage backend such as Marquez:
 # `POST /api/v1/lineage` appends the body to a file and `GET /events` returns the file.
 {%- if dimensions.openlineage_use_tls %}
 ---

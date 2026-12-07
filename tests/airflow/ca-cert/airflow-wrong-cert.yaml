@@ -1,5 +1,5 @@
-# Migrated from 25_airflow-wrong-cert.yaml.j2. The same cluster as airflow.yaml, except that git-sync is
-# given a CA that did not sign the proxy's certificate.
+# The same cluster as airflow.yaml, except that git-sync is given a CA that did not sign the proxy's
+# certificate.
 apiVersion: airflow.stackable.tech/v1alpha2
 kind: AirflowCluster
 metadata:

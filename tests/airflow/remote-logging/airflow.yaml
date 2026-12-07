@@ -1,5 +1,3 @@
-# Migrated from 40-install-airflow-cluster.yaml.j2.
-#
 # Every role that writes or reads a task log gets the connection to MinIO and the remote logging
 # settings: the scheduler, the webserver, which reads the logs back, and whichever executor runs the
 # tasks.
