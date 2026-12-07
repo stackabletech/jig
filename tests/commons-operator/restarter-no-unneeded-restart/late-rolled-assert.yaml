@@ -1,0 +1,13 @@
+# With the generation check before it: the restarter changed late's template after late-config's
+# content changed, and the rollout of that template finished.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: late
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  observedGeneration: {$jig/sameAs: metadata.generation}
+  readyReplicas: {$jig/sameAs: spec.replicas}
+  updatedReplicas: {$jig/sameAs: spec.replicas}
+  currentRevision: {$jig/sameAs: status.updateRevision}

@@ -1,25 +1,27 @@
-# A StatefulSet created after the ConfigMaps its pods reference is not restarted, by the
-# restarter's first reconcile or by changes to objects its pods do not reference, and is restarted
-# when one they do reference changes.
+# A StatefulSet created after the ConfigMaps its pods reference is not restarted: not by the
+# restarter's first reconcile, not by changes to objects its pods do not reference, and not by a
+# write that changes only a referenced ConfigMap's metadata. It is restarted when the content of one
+# it references changes.
 #
-# Needs commons-operator 26.3.0 or later, for the mutating webhook that records the ConfigMaps when
-# the StatefulSet is created. Without it the restarter's first reconcile changes the template and
-# `late` fails at generation 1.
+# Also the upgrade from an operator that tracked `<uid>/<resourceVersion>` instead of content: a
+# StatefulSet carrying that old value keeps it and is not restarted, the first write to the
+# ConfigMap restarts it once and replaces the value by the content digest, and a second
+# metadata-only write does not restart it again.
+#
+# Needs a commons-operator with stackabletech/commons-operator#481, which tracks the content of each
+# ConfigMap and Secret as a digest. An older one restarts on every write, metadata included, and
+# fails at `late`'s and `upgrade`'s generation.
 #
 # A `generation: 1` read once, at the moment `late` is ready, would pass before the restarter has
 # looked at all. So the restarter is shown to have looked before each "did not restart" claim, and
-# the claim is held: its field manager on `late`, `early` rolling for a change made while
-# commons-operator was stopped together with the ones `late` has to ignore, and `late` finally
-# rolling for a change of its own.
+# the claim is held: its field manager on `late` and `upgrade`, `early` rolling for a change made
+# while commons-operator was stopped together with the ones `late` and `upgrade` have to ignore,
+# and `late` finally rolling for a change of its own.
 #
 # Exclusive, because it stops commons-operator, which every namespace on the cluster depends on.
 #
 # The pods run the testing-tools image the other suites already pull, and have no headless Service,
 # because nothing resolves one.
-#
-# Left out: a change to a referenced ConfigMap's labels or annotations alone. It restarts the pods
-# on 26.7.0 and 26.11.0, because the restarter compares resourceVersions, which any metadata
-# write bumps. A claim that fails on every release would keep the case red.
 exclusive: true
 tasks:
   - id: setup
@@ -39,24 +41,57 @@ tasks:
     steps:
       - manifests: late.yaml
 
-  # `unrelated` changes, late-config gets a patch that writes nothing, and early-config changes,
-  # all while commons-operator is stopped. The restarter that starts afterwards reconciles every
-  # enabled StatefulSet with all three changes in its cache, so `early` rolling shows it reconciled
-  # after them, and the sweep that rolls `early` covers `late` too. A restarter starting up is also
-  # what an operator upgrade does, and it must not restart `late` either.
-  - id: change-early-config
+  - id: upgrade-config
     needs: [late]
+    timeout: 1m
+    steps:
+      - manifests: upgrade-config.yaml
+
+  - id: upgrade
+    needs: [upgrade-config]
     timeout: 3m
+    vars:
+      upgrade_config_uid: {apiVersion: v1, kind: ConfigMap, name: upgrade-config, field: metadata.uid}
+      upgrade_config_version: {apiVersion: v1, kind: ConfigMap, name: upgrade-config, field: metadata.resourceVersion}
+    steps:
+      - manifests: upgrade.yaml
+      - manifests: upgrade-unchanged-assert.yaml
+        remains: 20s
+
+  - id: upgrade-first-write
+    needs: [upgrade]
+    timeout: 3m
+    steps:
+      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: upgrade-config, labels: {third-party: first}}}
+      - manifests: upgrade-restarted-assert.yaml
+
+  # While commons-operator is stopped: `unrelated` changes, late-config gets a patch that writes
+  # nothing and a label, upgrade-config gets a second label, and early-config's content changes. The
+  # restarter that starts afterwards reconciles every enabled StatefulSet with all of it in its
+  # cache, so `early` rolling shows it reconciled after them, and the sweep that rolls `early` covers
+  # `late` and `upgrade` too. A restarter starting up is also what an operator upgrade does, and it
+  # must not restart `late` either. early's generation is read before the changes, so the rollout
+  # asserted afterwards is one they set off.
+  - id: change-early-config
+    needs: [upgrade-first-write]
+    timeout: 3m
+    vars:
+      early_generation: {apiVersion: apps/v1, kind: StatefulSet, name: early, field: metadata.generation}
     steps:
       - operator: {stop: commons-operator}
       - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: unrelated}, data: {foo: baz}}
       - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: late-config}, data: {foo: bar}}
+      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: late-config, labels: {third-party: "true"}}}
+      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: upgrade-config, labels: {third-party: second}}}
       - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: early-config}, data: {foo: baz}}
       - operator: {start: commons-operator}
+      # A `check:` because `jig lint` refuses `$jig/gt` with a `vars:` value, although the run
+      # accepts it.
+      - check: test "$(kubectl -n {{ namespace }} get statefulset early -o jsonpath='{.metadata.generation}')" -gt {{ vars.early_generation }}
+      - manifests: early-rolled-assert.yaml
 
-  # The hold starts once `early` has replaced all three pods, about 20 seconds on k3d after the
-  # restarter reacted. The UIDs are bound after the patches, so a restart already under way by then
-  # shows as the StatefulSet's generation.
+  # The hold starts once `early` has replaced all three pods. The late UIDs are bound after the
+  # patches, so a restart already under way by then shows as the StatefulSet's generation.
   - id: quiet
     needs: [change-early-config]
     timeout: 3m
@@ -64,24 +99,28 @@ tasks:
       late_0: {apiVersion: v1, kind: Pod, name: late-0, field: metadata.uid}
       late_1: {apiVersion: v1, kind: Pod, name: late-1, field: metadata.uid}
       late_2: {apiVersion: v1, kind: Pod, name: late-2, field: metadata.uid}
-      early_config_uid: {apiVersion: v1, kind: ConfigMap, name: early-config, field: metadata.uid}
-      early_config_version: {apiVersion: v1, kind: ConfigMap, name: early-config, field: metadata.resourceVersion}
+      early_digest: {apiVersion: apps/v1, kind: StatefulSet, name: early, field: 'spec.template.metadata.annotations."configmap.restarter.stackable.tech/early-config"'}
     steps:
       - manifests: early-restarted-assert.yaml
-      - manifests: late-unchanged-assert.yaml
+      - manifests: unchanged-assert.yaml
         remains: 20s
 
+  # late's generation is read before the change, so the rollout asserted after it is one the change
+  # set off.
   - id: change-late-config
     needs: [quiet]
-    timeout: 1m
+    timeout: 3m
+    vars:
+      late_generation: {apiVersion: apps/v1, kind: StatefulSet, name: late, field: metadata.generation}
     steps:
       - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: late-config}, data: {foo: baz}}
+      - check: test "$(kubectl -n {{ namespace }} get statefulset late -o jsonpath='{.metadata.generation}')" -gt {{ vars.late_generation }}
+      - manifests: late-rolled-assert.yaml
 
   - id: late-restarted
     needs: [change-late-config]
     timeout: 3m
     vars:
-      late_config_uid: {apiVersion: v1, kind: ConfigMap, name: late-config, field: metadata.uid}
-      late_config_version: {apiVersion: v1, kind: ConfigMap, name: late-config, field: metadata.resourceVersion}
+      late_digest: {apiVersion: apps/v1, kind: StatefulSet, name: late, field: 'spec.template.metadata.annotations."configmap.restarter.stackable.tech/late-config"'}
     steps:
       - manifests: late-restarted-assert.yaml

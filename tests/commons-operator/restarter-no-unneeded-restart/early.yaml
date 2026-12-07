@@ -58,8 +58,8 @@ metadata:
     jig.stackable.tech/count: "3"
     app: early
   annotations:
-    configmap.restarter.stackable.tech/early-config: {$jig/regex: '^[0-9a-f-]{36}/[0-9]+$'}
-    configmap.restarter.stackable.tech/early-config-2: {$jig/regex: '^[0-9a-f-]{36}/[0-9]+$'}
+    configmap.restarter.stackable.tech/early-config: {$jig/regex: '^[0-9a-f]{32}$'}
+    configmap.restarter.stackable.tech/early-config-2: {$jig/regex: '^[0-9a-f]{32}$'}
 status:
   conditions[type=Ready]:
     status: "True"
