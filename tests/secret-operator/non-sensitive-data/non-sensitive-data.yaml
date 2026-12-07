@@ -1,8 +1,9 @@
 # A Secret found by a k8sSearch SecretClass, mounted in PEM and in PKCS#12 by volumes asking for the
 # public parts only.
 #
-# Fails against secret-operator 26.11.0, which writes `tls.crt` and `tls.key` into the PEM volume
-# and `keystore.p12` into the PKCS#12 one.
+# Fails against secret-operator 26.11.0 and its main branch as of 2026-12-07, which write `tls.crt`
+# and `tls.key` into the PEM volume and `keystore.p12` into the PKCS#12 one. A Secret holding only
+# the CA would pass whether or not the operator honours `provision-parts`.
 #
 # How it checks:
 # - The Secret holds a certificate and its private key besides the CA, so a volume that ignored
