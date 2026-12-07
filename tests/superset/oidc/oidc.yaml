@@ -8,7 +8,8 @@
 # - The redirects and the names, the wrong password, the role and the 403 on the database list.
 # - config-assert.yaml, which shows the second provider reaches the config. It cannot be logged in
 #   through: the operator names both providers `keycloak`, and Flask-AppBuilder finds the first.
-# - Keycloak 26.8.1, as in the other suites.
+#
+# Keycloak is 26.8.1, as in the other suites.
 consts:
   keycloaks:
     - {name: keycloak1, realm: test1, username: jane.doe, first_name: Jane, last_name: Doe,

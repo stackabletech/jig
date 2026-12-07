@@ -13,10 +13,10 @@
 # - The login under `oidc` also refuses a wrong password and requires the names, the Public role
 #   and a 403 on the database list, as `oidc` does, whose login script it shares.
 # - The pod's image and Ready condition and the StatefulSet's rollout, besides the version label.
-# - Keycloak 26.8.1, as in the other suites. Nothing logs in to Keycloak's admin console, so it has
-#   no admin login.
-# - The upgrade patch does not clear a custom image: `upgrade_from` is a const, which `--image`
-#   cannot reach, so the old version never has one.
+#
+# Keycloak is 26.8.1, as in the other suites. Nothing logs in to Keycloak's admin console, so it has
+# no admin login. The upgrade patch does not clear a custom image: `upgrade_from` is a const, which
+# `--image` cannot reach, so the old version never has one.
 consts:
   # The version the cluster starts on. The one it upgrades to is the `superset_version` dimension's
   # newest. A case can select only `last` from a dimension, so the old side is a const.

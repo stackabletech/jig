@@ -9,10 +9,10 @@
 #   may read dashboards and is refused the databases, which shows OPA's roles replace the
 #   database's. A user that is an Admin in both would show only that a role was added.
 # - The role Test is granted `can_read` on Dashboard, looked up by name, and the answer is checked.
-# - Keycloak 26.8.1, as in the other suites. Nothing logs in to Keycloak but the user-info-fetcher,
-#   so it has no admin login.
 # - `check:` retries until the roles are mapped, with no fixed wait before it.
-# - The script ships as a `program:`.
+#
+# Keycloak is 26.8.1, as in the other suites. Nothing logs in to Keycloak but the user-info-fetcher,
+# so it has no admin login. The script ships as a `program:`.
 dimensions:
   # Every version: the OPA role mapping ships inside each Superset image.
   - superset_version

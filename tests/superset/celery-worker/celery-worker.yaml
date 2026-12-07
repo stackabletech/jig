@@ -8,8 +8,9 @@
 #   among the result rows, and the worker's log line for the task. Redis has to hold a
 #   `superset_results` and a `celery-task-meta-` key too.
 # - The database is looked up by name and the query runs against the id Superset returned.
-# - `WTF_CSRF_ENABLED` stays on: async_query.py sends Superset's CSRF token, as any client of a
-#   default Superset has to.
+#
+# `WTF_CSRF_ENABLED` stays on: async_query.py sends Superset's CSRF token, as any client of a default
+# Superset has to.
 #
 # What would still pass:
 # - A beat that schedules nothing. The operator's `CeleryConfig` has no `beat_schedule`, so this one
