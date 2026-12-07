@@ -1,10 +1,8 @@
 # The claim: removing a rolegroup from a TrinoCluster removes everything the operator created for it,
 # and leaves the other rolegroup alone. Two roles, two rolegroups each, then one rolegroup is deleted
-# from both roles and ten objects have to disappear.
+# from both roles and twelve objects have to disappear. Each of them is shown to exist first.
 #
 # With the 26.7.0 operators, run `--set trino_version=481`: Trino 483 has no 26.7.0 image.
-#
-# This is the case that exercises negative assertions, which ZooKeeper never did.
 dimensions:
   # Newest only: it tests operator behaviour, which does not vary by Trino version.
   - trino_version: last

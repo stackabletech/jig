@@ -77,3 +77,35 @@ metadata:
 status:
   readyReplicas: 1
   replicas: 1
+#
+# Everything `trino-without-remove.yaml` asserts absent is first shown here under the same name, so
+# an absent check cannot pass because the object never existed.
+{%- for role in ["coordinator", "worker"] %}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: trino-{{ role }}-remove-0
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: Running
+{%- for suffix in ["headless", "metrics"] %}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trino-{{ role }}-remove-{{ suffix }}
+  labels:
+    jig.stackable.tech/assertion: match
+{%- endfor %}
+{%- for name in ["trino-" ~ role ~ "-remove", "trino-" ~ role ~ "-remove-catalog"] %}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ name }}
+  labels:
+    jig.stackable.tech/assertion: match
+{%- endfor %}
+{%- endfor %}
