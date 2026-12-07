@@ -309,7 +309,8 @@ install        ready after 48s, installed already: commons=0.0.0-dev, listener=0
 - **An operator stackablectl reports at its version whose pods run another build refuses the run**, such as a build Tilt deployed over an installed release, because waiting would not change it.
   `--skip-operator` tests against that build.
 - **jig waits until each operator runs its version**, as [`operators:` on a case](#operators) does: every running pod behind its `<name>-operator` Service has logged that `pkg_version`.
-  The kubelet rotates the log of an operator that has run for hours, and the startup line naming its version goes with it, so when no pod's log still names a `pkg_version`, jig reads the tag of each `<name>-operator` image instead: `oci.stackable.tech/sdp/zookeeper-operator:26.11.0` runs 26.11.0.
+  The kubelet rotates the log of an operator that has run for hours, and the startup line naming its version goes with it, so for a container whose log no longer names a `pkg_version`, jig reads the tag of its `<name>-operator` image instead: `oci.stackable.tech/sdp/zookeeper-operator:26.11.0` runs 26.11.0.
+  Every running operator container has to be at the version, by its log or by its tag, so in a rolling update an old pod whose log rotated holds the wait until it is gone.
   A logged version always wins over the tag, because the log names the build that runs, and a build Tilt deployed runs an image Tilt tagged, which no release version matches.
   The operators of SDP 25.11 and older serve no conversion webhook, so while a Stackable CRD on the cluster has none, an operator no webhook leads to is judged by the running pods of its Helm release, `app.kubernetes.io/instance=<name>-operator` in `stackable-operators`, its CSI node driver included.
   A pull request build logs `0.0.0-pr<n>`.

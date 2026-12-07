@@ -418,36 +418,35 @@ fn spec_image(pod: &Value, container: &str) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunningVersions<'a> {
     pub versions: BTreeSet<&'a str>,
-    /// The versions are the tags of the `<operator>-operator` images, because no container's log
+    /// Every version is the tag of an `<operator>-operator` image, because no container's log
     /// still names its `pkg_version`.
     pub from_image: bool,
 }
 
-/// The `pkg_version` each container logs, or, when no log names one, the tag of each container
-/// running an `<operator>-operator` image. The kubelet rotates a long-running operator's log and
-/// the startup line goes with it, while the image stays. The log comes first because it names the
-/// build that runs: a build Tilt deployed over a release logs another version than the release.
+/// For each container, the `pkg_version` its log names, or, when its log names none, the tag of
+/// its image if that is an `<operator>-operator` image. The kubelet rotates a long-running
+/// operator's log and the startup line goes with it, while the image stays. The log comes first
+/// because it names the build that runs: a build Tilt deployed over a release logs another
+/// version than the release. A container is read on its own, so in a rolling update an old pod
+/// whose log rotated still counts with its image tag beside a new pod that logs.
 pub fn running_versions<'a>(
     operator: &str,
     containers: &'a [OperatorContainer],
 ) -> RunningVersions<'a> {
-    let logged: BTreeSet<&str> = containers
-        .iter()
-        .filter_map(|container| container.package_version.as_deref())
-        .collect();
-    if !logged.is_empty() {
-        return RunningVersions {
-            versions: logged,
-            from_image: false,
-        };
-    }
     let repository = format!("{operator}-operator");
+    let mut versions = BTreeSet::new();
+    let mut logged = false;
+    for container in containers {
+        if let Some(version) = container.package_version.as_deref() {
+            versions.insert(version);
+            logged = true;
+        } else if let Some(tag) = image_tag(&container.image, &repository) {
+            versions.insert(tag);
+        }
+    }
     RunningVersions {
-        versions: containers
-            .iter()
-            .filter_map(|container| image_tag(&container.image, &repository))
-            .collect(),
-        from_image: true,
+        from_image: !logged && !versions.is_empty(),
+        versions,
     }
 }
 

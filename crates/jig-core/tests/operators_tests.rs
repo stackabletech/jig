@@ -547,3 +547,32 @@ fn only_the_operator_s_own_tagged_image_names_a_version() {
             .is_empty()
     );
 }
+
+/// In a rolling update the old pod has run long enough for its log to rotate, while the new pod
+/// logs its version. The old pod still runs the old build, so the operator is not at the new
+/// version until it is gone.
+#[tokio::test]
+async fn an_old_pod_with_a_rotated_log_holds_the_wait_beside_a_new_pod_that_logs() {
+    let reactor = MockReactor::new();
+    zookeeper_crd_and_service(&reactor, "{app: zk-op}");
+    rotated_operator_pod(
+        &reactor,
+        "zk-op-old",
+        "oci.stackable.tech/sdp/zookeeper-operator:26.7.0",
+    );
+    operator_pod(&reactor, "zk-op-new", "Running");
+    reactor.set_log(
+        "zk-op-new",
+        "zookeeper-operator",
+        &START_LINE.replace("26.7.0", "0.0.0-dev"),
+    );
+
+    let found = operators::find_stackable(&reactor)
+        .await
+        .expect("find answers");
+
+    assert_eq!(
+        operators::not_at(&found, &expected(&[("zookeeper", "0.0.0-dev")])),
+        vec!["zookeeper-operator: 0.0.0-dev and 26.7.0, waiting for 0.0.0-dev"]
+    );
+}
