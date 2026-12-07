@@ -41,26 +41,26 @@ tasks:
           fi
       # A client using znode A's connection string writes and reads back.
       - run:
-          program: znode.sh
+          program: "{{ test_dir }}/znode.sh"
           pod: test-zk-server-default-0
           container: zookeeper
           args: ["{{ vars.server }}{{ vars.chroot_a }}", create, /probe, &value chroot-is-real]
       - run:
-          program: znode.sh
+          program: "{{ test_dir }}/znode.sh"
           pod: test-zk-server-default-0
           container: zookeeper
           args: ["{{ vars.server }}{{ vars.chroot_a }}", get, /probe, *value]
       # The write sits at A's chroot in the global tree, read on a connection with no chroot, so the
       # client landed where the discovery ConfigMap said and not somewhere else.
       - run:
-          program: znode.sh
+          program: "{{ test_dir }}/znode.sh"
           pod: test-zk-server-default-0
           container: zookeeper
           args: ["{{ vars.server }}", get, "{{ vars.chroot_a }}/probe", *value]
       # Znode B does not see A's data at the same relative path. The control reads it through A in
       # the same step, so the refusal is B's chroot and not a broken read.
       - run:
-          program: znode.sh
+          program: "{{ test_dir }}/znode.sh"
           pod: test-zk-server-default-0
           container: zookeeper
           args: ["{{ vars.server }}{{ vars.chroot_b }}", get, /probe, *value]
@@ -71,7 +71,7 @@ tasks:
       # it, the path resolves below B's own chroot. The control names the same path on a connection
       # with no chroot.
       - run:
-          program: znode.sh
+          program: "{{ test_dir }}/znode.sh"
           pod: test-zk-server-default-0
           container: zookeeper
           args: ["{{ vars.server }}{{ vars.chroot_b }}", get, "{{ vars.chroot_a }}/probe", *value]
