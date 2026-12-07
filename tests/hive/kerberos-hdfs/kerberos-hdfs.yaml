@@ -19,7 +19,8 @@
 # Nothing writes rows: that needs a query engine, and the metastore is the thing under test.
 #
 # The HDFS and Hive clients are pods that stay, so their checks can be rerun and the second can
-# look at HDFS after the metastore. They need no OpenShift SCC. The KDC has its own ServiceAccount.
+# look at HDFS after the metastore. They have no ServiceAccount or Role of their own, so on OpenShift
+# they get no privileged SCC. The KDC has its own ServiceAccount.
 #
 # What tells each dimension's values apart:
 # - hive_version: every check runs against that version's metastore. No check reads the version back.

@@ -82,7 +82,7 @@ spec:
             enableVectorAgent: true
             containers:
               hive:
-                # At DEBUG, the aggregator receives invalid log events.
+                # At DEBUG, the aggregator receives invalid log events, so the level stays at INFO.
                 console:
                   level: INFO
                 file:
