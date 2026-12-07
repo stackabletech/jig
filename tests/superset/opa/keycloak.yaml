@@ -50,8 +50,7 @@ stringData:
   clientId: user-info-fetcher
   clientSecret: user-info-fetcher-client-secret
 ---
-# Only the user-info-fetcher logs in to Keycloak, so the users carry no credentials. Upstream's
-# `admin` has a hashed password nothing uses.
+# Only the user-info-fetcher logs in to Keycloak, so the users carry no credentials.
 apiVersion: v1
 kind: ConfigMap
 metadata:

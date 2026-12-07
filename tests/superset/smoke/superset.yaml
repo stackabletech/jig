@@ -1,5 +1,3 @@
-# Migrated from 30-install-superset.yaml.j2.
-#
 # `COMMON_VAR` and `COMMON_HEADER_VAR` are set at role and rolegroup level so the assertions can
 # prove the rolegroup wins; the `ROLE_*` and `GROUP_*` ones prove each level arrives on its own.
 ---

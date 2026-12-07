@@ -1,5 +1,5 @@
-# Migrated from 40-install-test-container.yaml. A pod with Python and `requests` in it, so the
-# checks run from inside the cluster, where the Superset Services are reachable.
+# A pod with Python and `requests` in it, so the checks run from inside the cluster, where the
+# Superset Services are reachable.
 ---
 apiVersion: apps/v1
 kind: StatefulSet

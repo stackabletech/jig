@@ -1,5 +1,3 @@
-# Migrated from superset-operator tests/templates/kuttl/upgrade.
-#
 # Needs a superset-operator from release-26.7 on, the first to ship both 4.1.4 and 6.1.0.
 #
 # A product version upgrade under one operator, not an SDP release upgrade, so it belongs here rather
@@ -11,23 +9,17 @@
 # the dataset returns rows, and the seeded user logs in. Under `oidc`, a Keycloak user logged in
 # before the upgrade logs in again after it, as the user Superset registered then.
 #
-# Not upstream's:
+# How it checks:
 # - The login under `oidc` also refuses a wrong password and requires the names, the Public role
 #   and a 403 on the database list, as `oidc` does, whose login script it shares.
-# - The pod's image and Ready condition and the StatefulSet's rollout. Upstream asserts the version
-#   label alone, with the `0.0.0-dev` operator's version in it.
-# - Keycloak 26.8.1, as in the other suites, where upstream pins 23.0.4.
-#
-# Left out:
-# - Keycloak's `KEYCLOAK_ADMIN` login: nothing logs in to Keycloak's admin console.
-# - Upstream's `custom: null` in the upgrade patch, which removes a custom image the old version
-#   never has: `upgrade_from` is a const, which `--image` cannot reach.
-# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
-#   set and nothing in the case reads.
+# - The pod's image and Ready condition and the StatefulSet's rollout, besides the version label.
+# - Keycloak 26.8.1, as in the other suites. Nothing logs in to Keycloak's admin console, so it has
+#   no admin login.
+# - The upgrade patch does not clear a custom image: `upgrade_from` is a const, which `--image`
+#   cannot reach, so the old version never has one.
 consts:
   # The version the cluster starts on. The one it upgrades to is the `superset_version` dimension's
-  # newest. Upstream has `superset-old` and `superset-new` dimensions for this; a case can select
-  # only `last` from a dimension, so the old side is a const.
+  # newest. A case can select only `last` from a dimension, so the old side is a const.
   upgrade_from: "4.1.4"
   keycloaks:
     - {name: keycloak1, realm: test1, username: jane.doe, first_name: Jane, last_name: Doe,

@@ -1,7 +1,6 @@
 # The pod has to run the new image and be ready, which it is only once `superset db upgrade`,
-# `superset init` and gunicorn have succeeded on the new version. Upstream asserts the whole
-# `app.kubernetes.io/version` label, which ends in the operator's version, `0.0.0-dev` there, so only
-# its product part is asserted here.
+# `superset init` and gunicorn have succeeded on the new version. Only the product part of the
+# `app.kubernetes.io/version` label is asserted, because the label ends in the operator's version.
 apiVersion: v1
 kind: Pod
 metadata:

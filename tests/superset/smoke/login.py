@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-# Logs in through the API, as upstream does, and through the login form, as a browser does. The form
+# Logs in through the API, and through the login form, as a browser does. The form
 # login is what reaches `/api/v1/me/` on every Superset version: 4.1 answers it with 401 to an API
 # token.
 import re

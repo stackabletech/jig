@@ -37,7 +37,7 @@ def role_id(name):
     return next((role["id"] for role in roles if role["name"] == name), None)
 
 
-# Upstream assumes the new role gets id 6 and grants it permission ids 0 to 2, whatever they are.
+# Roles and permissions are looked up by name, because their ids differ between Superset versions.
 test_role = role_id("Test")
 if test_role is None:
     test_role = expect(api.post(f"{API}/security/roles/", json={"name": "Test"}, timeout=30), 201, "Creating Test")["id"]

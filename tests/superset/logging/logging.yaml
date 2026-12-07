@@ -1,12 +1,10 @@
-# Migrated from superset-operator tests/templates/kuttl/logging.
-#
 # Checks that Superset's log output reaches a Vector aggregator in the expected shape, for automatic
 # and custom log configuration. The aggregator's Vector config filters events per pod and container,
 # and the python check asserts every one of those counters moved.
 #
-# This is also the only Superset case with a Vector agent, so it owns the sidecar assertions that
-# upstream's `smoke` makes when run with an aggregator: the `vector` container's env and resources in
-# superset.yaml, and the rolegroup ConfigMap's `vector.yaml` in vector-config-assert.yaml.
+# This is also the only Superset case with a Vector agent, so it owns the sidecar assertions: the
+# `vector` container's env and resources in superset.yaml, and the rolegroup ConfigMap's
+# `vector.yaml` in vector-config-assert.yaml.
 #
 # What tells the `superset_version` values apart: the `superset` container's image in superset.yaml.
 # The rest is the same claim on every version, run on each because the log files are written by the

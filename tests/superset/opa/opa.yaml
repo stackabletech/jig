@@ -1,27 +1,18 @@
-# Migrated from superset-operator tests/templates/kuttl/opa.
-#
 # Needs a superset-operator and an opa-operator from release-26.7 on. With the 26.7.0 operators, run
 # `--set opa_version=1.16.2`: OPA 1.20.2 has no 26.7.0 image.
 #
 # The claim: with `roleMappingFromOpa`, a user's Superset roles are the ones OPA derives from their
 # Keycloak groups through the user-info-fetcher, and replace the roles Superset's database holds.
 #
-# Not upstream's:
-# - The user `tester`, an Admin in Superset's database and only in the group Test in Keycloak. It
+# How it checks:
+# - The user `tester` is an Admin in Superset's database and only in the group Test in Keycloak. It
 #   may read dashboards and is refused the databases, which shows OPA's roles replace the
-#   database's. Upstream's `admin` is an Admin in both, so only the added Test role is OPA's doing.
-# - The role Test is granted `can_read` on Dashboard, looked up by name. Upstream assumes the role
-#   gets id 6 and grants it permission ids 0 to 2, whatever they are, without checking the answer.
-# - Keycloak 26.8.1, as in the other suites, where upstream pins 23.0.4.
-#
-# Left out:
-# - Upstream's 30-second `sleep` before the check. `check:` retries instead.
-# - Keycloak's `KEYCLOAK_ADMIN` login and `admin`'s password: nothing logs in to Keycloak but the
-#   user-info-fetcher.
-# - `SUPERSET_BASE_URL` on the test helper, which upstream sets to a literal `$NAMESPACE` and no
-#   script reads. The script ships as a `program:` rather than in a ConfigMap mounted into the helper.
-# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is set
-#   and nothing in the case reads.
+#   database's. A user that is an Admin in both would show only that a role was added.
+# - The role Test is granted `can_read` on Dashboard, looked up by name, and the answer is checked.
+# - Keycloak 26.8.1, as in the other suites. Nothing logs in to Keycloak but the user-info-fetcher,
+#   so it has no admin login.
+# - `check:` retries until the roles are mapped, with no fixed wait before it.
+# - The script ships as a `program:`.
 dimensions:
   # Every version: the OPA role mapping ships inside each Superset image.
   - superset_version

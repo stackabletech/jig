@@ -1,5 +1,3 @@
-# Migrated from superset-operator tests/templates/kuttl/external-access.
-#
 # Needs a superset-operator from release-26.7 on; nothing here is newer.
 #
 # The claim: a SupersetCluster whose role names a ListenerClass of its own is exposed the way that

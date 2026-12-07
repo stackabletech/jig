@@ -1,8 +1,7 @@
-# One AuthenticationClass per run, named after the namespace because it is cluster-scoped. Upstream
-# names it after the `ldap_authentication` value and renders the other two away.
+# One AuthenticationClass per run, named after the namespace because it is cluster-scoped.
 #
-# `insecure-tls` spells out every `ldapFieldNames` entry and `server-verification-tls` only `uid`, as
-# upstream does, so the defaults are covered by `no-tls` and half of the other.
+# `insecure-tls` spells out every `ldapFieldNames` entry and `server-verification-tls` only `uid`, so
+# the defaults are covered by `no-tls` and half of the other.
 apiVersion: authentication.stackable.tech/v1alpha1
 kind: AuthenticationClass
 metadata:

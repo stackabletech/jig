@@ -1,7 +1,6 @@
 #
-# The Vector agent is off in this case, so upstream's `VECTOR_AGGREGATOR` branches (the `vector`
-# container's env and the ConfigMap's `vector.yaml`) are not ported here. Upstream's `logging`
-# asserts neither, so they belong to a port of it as an addition, as Kafka `logging` did.
+# The Vector agent is off in this case. The `logging` case asserts the `vector` container's env and
+# the ConfigMap's `vector.yaml`.
 ---
 apiVersion: superset.stackable.tech/v1alpha1
 kind: SupersetCluster
@@ -55,8 +54,7 @@ spec:
       serviceAccountName: superset-serviceaccount
       terminationGracePeriodSeconds: 120
       containers:
-        # Upstream's three `yq -e` pipelines in 31-assert. `env` is matched by name, so the entries
-        # the operator puts around them do not matter.
+        # `env` is matched by name, so the entries the operator puts around them do not matter.
         - name: superset
           env:
             - name: COMMON_VAR
@@ -263,7 +261,7 @@ status:
   disruptionsAllowed: 1
   expectedPods: 1
 ---
-# Upstream's snapshot, exactly: any change to what the operator renders fails here. The rolegroup's
+# Compared exactly: any change to what the operator renders fails here. The rolegroup's
 # FILE_HEADER replaces the role's whole, so `ROLE_HEADER_VAR` is absent, while the role's
 # FILE_FOOTER, which the rolegroup does not set, arrives.
 apiVersion: v1

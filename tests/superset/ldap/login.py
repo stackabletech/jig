@@ -1,8 +1,7 @@
 #!/usr/bin/env python
-# Logs in as the directory's user, which is the whole of upstream's check, and then asks Superset who
-# that user is: the names come from the directory, and the role from `userRegistrationRole`. That
-# takes the login form, as a browser uses it: Superset 4.1 answers `/api/v1/me/` with 401 to an API
-# token.
+# Logs in as the directory's user, and then asks Superset who that user is: the names come from the
+# directory, and the role from `userRegistrationRole`. That takes the login form, as a browser uses
+# it: Superset 4.1 answers `/api/v1/me/` with 401 to an API token.
 import re
 
 import requests

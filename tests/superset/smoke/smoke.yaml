@@ -1,10 +1,8 @@
-# Migrated from superset-operator tests/templates/kuttl/smoke.
-#
-# Upstream's `login.py` checks only that an API login answers 200. Here it also checks that a wrong
-# password is refused and that `/api/v1/database/` answers with the token and refuses without it.
-# A form login then reads the admin user from `/api/v1/me/`, which has to carry the names in
-# `superset-admin-credentials`. Last, the frontend's `package.json` has to name the Superset version
-# under test, which is what tells the `superset_version` values apart.
+# `login.py` checks that an API login answers 200, that a wrong password is refused and that
+# `/api/v1/database/` answers with the token and refuses without it. A form login then reads the
+# admin user from `/api/v1/me/`, which has to carry the names in `superset-admin-credentials`. Last,
+# the frontend's `package.json` has to name the Superset version under test, which is what tells the
+# `superset_version` values apart.
 dimensions:
   - superset_version
 
@@ -47,8 +45,6 @@ tasks:
     steps:
       - manifests: ../test-helper.yaml
 
-  # Upstream copies each script in with `kubectl cp` as its own step, then execs it from an assert.
-  # `program:` is both halves.
   - id: check-login
     needs: [install-superset, test-helper]
     timeout: 5m

@@ -1,5 +1,3 @@
-# Migrated from superset-operator tests/templates/kuttl/cluster-operation.
-#
 # Walks the cluster through running -> paused -> stopped -> running, checking both the CR's own
 # conditions and what actually happened to the StatefulSet. Then deletes every object the operator
 # applied and requires each back, which is how a kind the operator applies but does not watch shows
@@ -9,9 +7,8 @@
 # the sweep. `readyReplicas` and the `Available` condition also hold for a Superset that cannot reach
 # its metadata database, or whose admin login broke.
 #
-# kuttl re-declared the whole SupersetCluster for each transition. Here the cluster is declared once
-# and each transition is a `patch:` step, so what changes between states is the only thing written
-# down.
+# The cluster is declared once and each transition is a `patch:` step, so what changes between
+# states is the only thing written down.
 dimensions:
   # Newest only: it tests operator behaviour, which does not vary by Superset version.
   - superset_version: last

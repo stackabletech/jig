@@ -1,6 +1,6 @@
 #!/usr/bin/env python
-# Clicks "Sign In with keycloak", logs in on Keycloak's page and lands back in Superset, as upstream
-# does, and first fails to with a wrong password.
+# Clicks "Sign In with keycloak", logs in on Keycloak's page and lands back in Superset, and first
+# fails to with a wrong password.
 #
 #   login.py <keycloak url> <realm> <client id> <username> <password> <first name> <last name> <email>
 import json
@@ -38,7 +38,7 @@ welcome = session.post(keycloak_form(wrong), data={"username": username, "passwo
 assert welcome.ok, f"Login failed with HTTP {welcome.status_code}"
 assert welcome.url == f"{BASE}/superset/welcome/", f"Expected the Superset welcome page, got {welcome.url}"
 
-# Upstream opens /users/userinfo/, which a Public user is redirected away from, to this page.
+# The user is read from this page, because /users/userinfo/ redirects a Public user away to it.
 app = BeautifulSoup(welcome.text, "html.parser").find(id="app")
 assert app is not None, "The welcome page has no #app element"
 user = json.loads(app["data-bootstrap"])["user"]

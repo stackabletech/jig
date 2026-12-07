@@ -1,22 +1,15 @@
-# Migrated from superset-operator tests/templates/kuttl/celery-worker.
-#
 # Needs a superset-operator from release-26.7 on, the first with the `workers` and `beat` roles.
 #
 # The claim: with a Redis broker and results backend, the operator runs Celery workers and a beat
 # next to the webserver, and an async SQL Lab query is run by a worker and read back from Redis.
 #
-# Not upstream's:
+# How it checks:
 # - async_query.py requires the 202 and the `pending` state an async query starts in, the admin user
-#   among the result rows, and the worker's log line for the task. Upstream prints the rows and checks
-#   only that Redis holds a `superset_results` and a `celery-task-meta-` key, which it still does.
-# - The database is looked up by name and the query runs against the id Superset returned. Upstream
-#   assumes id 1.
-#
-# Left out:
-# - `WTF_CSRF_ENABLED = False`: async_query.py sends Superset's CSRF token, as any client of a default
-#   Superset has to.
-# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is set
-#   and nothing in the case reads.
+#   among the result rows, and the worker's log line for the task. Redis has to hold a
+#   `superset_results` and a `celery-task-meta-` key too.
+# - The database is looked up by name and the query runs against the id Superset returned.
+# - `WTF_CSRF_ENABLED` stays on: async_query.py sends Superset's CSRF token, as any client of a
+#   default Superset has to.
 #
 # What would still pass:
 # - A beat that schedules nothing. The operator's `CeleryConfig` has no `beat_schedule`, so this one
@@ -84,7 +77,7 @@ tasks:
           log: deployment/superset-worker-default
           container: superset
           contains: [{$jig/regex: '.*Task sql_lab.get_sql_results\[[0-9a-f-]+\] succeeded.*'}]
-      # Upstream's check, and still the only one that reads Redis itself.
+      # The only check that reads Redis itself.
       - check: |
           keys=$(kubectl -n {{ namespace }} exec superset-redis-master-0 -- redis-cli --pass superset --no-auth-warning KEYS '*')
           for prefix in superset_results celery-task-meta-; do
