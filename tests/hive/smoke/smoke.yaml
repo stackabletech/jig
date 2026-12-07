@@ -70,7 +70,8 @@ tasks:
     timeout: 5m
     steps:
       # Legitimately imperative: reads a file out of a running container and asks whether it parses.
-      - run: >
+      # Polled, because containerdebug writes the file some seconds after the container starts.
+      - check: >
           kubectl exec -n {{ namespace }} --container hive hive-metastore-default-0
           -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
 
