@@ -1,5 +1,5 @@
-# The new rolegroup's objects, including its `-metrics` Service, and the default rolegroup's, which
-# stays.
+# The new rolegroup's objects are there, including its `-metrics` Service, and the default
+# rolegroup's objects are gone, its `-metrics` Service included.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

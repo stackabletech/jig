@@ -274,7 +274,7 @@ tasks:
   # Pods on some providers stay Terminating for a long time. These deletions are graceful, since
   # `delete:` cannot force, so on such a cluster a `recreated:` window runs out on a pod that never
   # left. On k3d a deleted pod was back within 2s, and the second pod of a StatefulSet within 45s of
-  # the first; the windows are that plus a margin.
+  # the first. The windows are that plus a margin.
   #
   # Also checked: every deletion has to be followed by a new pod, so the readiness that follows is
   # not the old pods' status; after each round the namenodes have to agree on one active and one
