@@ -8,8 +8,8 @@
 #
 # What tells each dimension's values apart:
 # - hadoop_version: `check-cluster`, which reads the version the namenodes report.
-# - zookeeper_version: nothing. Both have to hold the failover lock, which `check-cluster`'s one
-#   active namenode needs.
+# - zookeeper_version: nothing, so only the newest runs. Any version that holds the failover lock,
+#   which `check-cluster`'s one active namenode needs, passes alike.
 # - number_of_datanodes: `check-cluster`, the datanodes in service per storage type, and the
 #   StatefulSet and PodDisruptionBudget counts in hdfs-assert.yaml.
 # - datanode_pvcs: `check-ssd`, a file written under ALL_SSD lands on the SSD volume; `check-cluster`,
@@ -18,7 +18,7 @@
 #   classes, since a pod reaches a ClusterIP and a NodePort alike.
 dimensions:
   - hadoop_version
-  - zookeeper_version
+  - zookeeper_version: last
   - number_of_datanodes
   - datanode_pvcs
   - listener_class
@@ -67,6 +67,22 @@ tasks:
       - manifests: hdfs.yaml
       - manifests: hdfs-assert.yaml
       - manifests: config-assert.yaml
+
+  # The core-site configOverride is declared on the namenodes and datanodes only, so the
+  # journalnodes' core-site.xml must not have it. Shell because an assertion cannot say that an
+  # element selected by name is not there.
+  - id: check-journalnode-override
+    needs: [install-hdfs]
+    timeout: 1m
+    steps:
+      - run: |
+          core_site=$(kubectl get configmap -n {{ namespace }} hdfs-journalnode-default -o jsonpath='{.data.core-site\.xml}')
+          grep -q '<configuration>' <<<"$core_site"
+          if grep -q ipc.client.connect.max.retries.on.timeouts <<<"$core_site"; then
+            echo "the journalnodes' core-site.xml has the override declared for the other roles:" >&2
+            echo "$core_site" >&2
+            exit 1
+          fi
 
   - id: check-containerdebug
     needs: [install-hdfs]
