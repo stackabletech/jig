@@ -40,6 +40,7 @@ first_host=${bootstrap%%,*}
 case $check in
   round-trip)
     config "$tls/keystore.p12" > "$dir/client.properties"
+    # shellcheck disable=SC2100 # a topic name, not arithmetic
     topic=tls-client
     record="tls-client-$RANDOM-$RANDOM"
     "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$dir/client.properties" \

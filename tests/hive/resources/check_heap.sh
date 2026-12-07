@@ -22,6 +22,7 @@ for target in "${TARGETS[@]}"; do
   expected="${target##*:}"
 
   # One argument per line, from the process that runs the metastore.
+  # shellcheck disable=SC2016 # expanded by the shell in the container
   args=$(kubectl exec -n "$NAMESPACE" "$pod" -c hive -- sh -c '
     for cmdline in /proc/[0-9]*/cmdline; do
       if tr "\0" "\n" < "$cmdline" | grep -qx org.apache.hadoop.hive.metastore.HiveMetaStore; then

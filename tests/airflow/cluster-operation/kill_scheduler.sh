@@ -5,7 +5,9 @@ set -euo pipefail
 
 scheduler_killed=false
 
-for pid in $(cat /proc/1/task/1/children); do
+# The file has no final newline, so read reports end of file even after filling the array.
+read -ra children < /proc/1/task/1/children || true
+for pid in "${children[@]}"; do
     command_line=$(tr '\0' ' ' < "/proc/$pid/cmdline")
 
     case "$command_line" in

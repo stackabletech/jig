@@ -8,6 +8,7 @@
 set -euo pipefail
 namespace=$1
 
+# shellcheck disable=SC2016 # expanded by the shell in the container
 kubectl -n "$namespace" get secret grafana -o jsonpath='{.data.admin-password}' | base64 -d |
   kubectl -n "$namespace" exec -i postgresql-timescaledb-0 -c timescaledb -- bash -c '
     set -euo pipefail

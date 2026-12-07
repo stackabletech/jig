@@ -22,6 +22,7 @@ for target in "${TARGETS[@]}"; do
 
   # One argument per line, from the process whose main class is `kafka.Kafka`, which runs brokers
   # and controllers alike.
+  # shellcheck disable=SC2016 # expanded by the shell in the container
   if ! args=$(kubectl exec -n "$NAMESPACE" "$pod" -c kafka -- sh -c '
     for cmdline in /proc/[0-9]*/cmdline; do
       if tr "\0" "\n" < "$cmdline" | grep -qx kafka.Kafka; then

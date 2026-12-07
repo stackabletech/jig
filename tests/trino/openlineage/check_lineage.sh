@@ -15,5 +15,5 @@ for f in /tmp/lineage/*; do
     grep -qF "\"outputs\":[{$ns,\"name\":\"blackhole.lineage_test.nation_copy\"" "$f" &&
     exit 0
 done
-echo "no COMPLETE event for the CTAS among $(ls /tmp/lineage 2>/dev/null | wc -l) stored request bodies" >&2
+echo "no COMPLETE event for the CTAS among $(find /tmp/lineage -type f 2>/dev/null | wc -l) stored request bodies" >&2
 exit 1

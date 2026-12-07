@@ -13,6 +13,7 @@ namespace=$1
 dir=$(mktemp -d)
 trap 'rm -r "$dir"' EXIT
 
+# shellcheck disable=SC2016 # expanded by the shell in the container
 kubectl -n "$namespace" exec openssl-0 -- timeout 30 sh -euc '
   cd "$(mktemp -d)"
   printf "basicConstraints=CA:FALSE\nextendedKeyUsage=clientAuth\n" > extensions.cnf

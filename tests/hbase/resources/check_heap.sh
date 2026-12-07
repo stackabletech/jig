@@ -22,6 +22,7 @@ for target in "${TARGETS[@]}"; do
 
   # One argument per line, from the process whose main class is a master, region server or REST
   # server.
+  # shellcheck disable=SC2016 # expanded by the shell in the container
   if ! args=$(kubectl exec -n "$NAMESPACE" "$pod" -c hbase -- sh -c '
     for cmdline in /proc/[0-9]*/cmdline; do
       if tr "\0" "\n" < "$cmdline" | grep -qxE "org\.apache\.hadoop\.hbase\.(master\.HMaster|regionserver\.HRegionServer|rest\.RESTServer)"; then

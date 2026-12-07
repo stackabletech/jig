@@ -11,6 +11,7 @@ NAMESPACE="$1"
 POD=$(kubectl -n "$NAMESPACE" get pod -l app=garage -o jsonpath='{.items[0].metadata.name}')
 
 kubectl cp -n "$NAMESPACE" -c s3-client delta-table "$POD:/tmp/delta-table"
+# shellcheck disable=SC2016 # expanded by the shell in the container
 kubectl -n "$NAMESPACE" exec "$POD" -c s3-client -- sh -euc '
   cd /tmp
   find delta-table -type f | while read -r file; do

@@ -13,8 +13,8 @@ answered=$(
 )
 
 if [ "$answered" != "$expected" ]; then
-    echo "Expected these workers to answer:" $expected
-    echo "These answered:" $answered
+    echo "Expected these workers to answer: ${expected//$'\n'/ }"
+    echo "These answered: ${answered//$'\n'/ }"
     exit 1
 fi
-echo "Answered:" $answered
+echo "Answered: ${answered//$'\n'/ }"

@@ -22,6 +22,7 @@ for target in "${TARGETS[@]}"; do
   expected="${target##*:}"
 
   # One argument per line, from the process whose main class is NiFi's.
+  # shellcheck disable=SC2016 # expanded by the shell in the container
   args=$(kubectl exec -n "$NAMESPACE" "$pod" -c nifi -- sh -c '
     for cmdline in /proc/[0-9]*/cmdline; do
       if tr "\0" "\n" < "$cmdline" | grep -qx org.apache.nifi.NiFi; then
