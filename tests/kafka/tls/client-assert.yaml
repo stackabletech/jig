@@ -1,5 +1,5 @@
-# What `client_security` changes, before any client goes through it. Upstream asserts none of this,
-# and runs no check at all without client TLS.
+# What `client_security` changes, before any client goes through it, for every value, plaintext
+# included.
 {%- set security = dimensions.client_security %}
 apiVersion: v1
 kind: ConfigMap

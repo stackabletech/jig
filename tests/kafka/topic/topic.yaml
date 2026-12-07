@@ -1,5 +1,3 @@
-# Migrated from kafka-operator tests/templates/kuttl/topic.
-#
 # **Needs a kafka-operator from release-26.11 on**, which has the KafkaTopic CRD and the topic agent
 # that `clusterConfig.managementAccess` deploys. Kafka 4.3.1 has no 26.7.0 image either.
 #
@@ -12,13 +10,13 @@
 # Also checked: where the claim is about the topic itself, the case also asks Kafka, with `topic.sh`
 # in a broker pod: the configs reset, adopted, held during a pause and applied after it, the
 # throttled topic never created, and the Retain and Delete topics kept or deleted. The status is the
-# agent's report of Kafka, so an agent that reports a reset it did not make passes upstream's
-# assertion and fails this one.
+# agent's report of Kafka, so an agent that reports a reset it did not make passes an assertion on
+# the status alone and fails this one.
 #
-# Each upstream `kubectl apply` of a partial KafkaTopic is a `patch:` here, so what changes between
-# states is the only thing written down.
+# Each change to the KafkaTopic is a `patch:`, so what changes between states is the only thing
+# written down.
 dimensions:
-  # Every KRaft version, as upstream's `kafka-kraft`. Nothing here differs between them by design.
+  # Every KRaft version. Nothing here differs between them by design.
   # The agent's admin client comes with the operator, not the product image, so what the dimension
   # varies is the broker it talks to, and a broker that answers differently fails the assertions on
   # the status and on Kafka.
@@ -297,7 +295,7 @@ tasks:
           kind: KafkaTopic
           metadata:
             name: cleanup
-      # Upstream sleeps 30s and then checks that the deletion is still pending.
+      # The deletion has to stay pending for 30s.
       - manifests: cleanup-held-assert.yaml
         remains: 30s
       - delete:

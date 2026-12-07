@@ -1,5 +1,5 @@
-# Everything the operator built for the removed rolegroup has to go. Upstream asserts only the
-# StatefulSet. The rolegroup's PersistentVolumeClaims stay behind, because Kubernetes retains what a
+# Everything the operator built for the removed rolegroup has to go, not only the StatefulSet. The
+# rolegroup's PersistentVolumeClaims stay behind, because Kubernetes retains what a
 # StatefulSet's volume claim templates created, so they are not asserted either way.
 {%- for object in [
     {"apiVersion": "apps/v1", "kind": "StatefulSet", "name": "test-kafka-broker-secondary"},

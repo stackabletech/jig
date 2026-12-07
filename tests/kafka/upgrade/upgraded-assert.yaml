@@ -1,9 +1,7 @@
-# Upstream asserts each StatefulSet's `app.kubernetes.io/version` label and its replica counts. The
+# The StatefulSets' `app.kubernetes.io/version` label and replica counts prove no upgrade: the
 # label is written in the same reconcile that changes the StatefulSet, before any pod is replaced,
 # and the counts hold before the rotation as well as after it. The pod's image is what changes, so
 # the pod is asserted, and then readiness, which from that point can only be the new pod's.
-#
-# Upstream's label also ends in `-stackable0.0.0-dev`, so it fails on any released operator.
 {%- for role in ["broker", "controller"] %}
 ---
 apiVersion: v1

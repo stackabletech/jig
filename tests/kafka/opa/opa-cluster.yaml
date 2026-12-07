@@ -55,7 +55,7 @@ data:
       resource_is_allowed
     }
 
-    # The Java producer is idempotent by default and needs this; upstream's kcat is not.
+    # The Java producer is idempotent by default and needs this.
     allow if {
       is_external_request
       input.requestContext.principal.name == "developer"

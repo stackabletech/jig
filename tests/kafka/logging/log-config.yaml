@@ -1,8 +1,8 @@
 # Custom log configuration for the custom-log-config rolegroup. Writes log4j XML to a file that the
 # Vector agent tails.
 #
-# Kafka 3 reads `log4j.properties`. Upstream also carries a `log4j2.properties` branch for Kafka 4,
-# which no ZooKeeper-mode broker runs, so it is not ported.
+# Kafka 3 reads `log4j.properties`. There is no `log4j2.properties` for Kafka 4, which no
+# ZooKeeper-mode broker runs.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -33,9 +33,9 @@ data:
 ---
 # Deliberately malformed events, mounted into one pod's vector container so the agent tails them.
 #
-# Both files, on every Kafka version. Upstream mounts only the one matching the Kafka major version,
-# but the agent's config parses `*.log4j.xml` and `*.log4j2.xml` either way, and with Kafka 3 only
-# the log4j2 parser would otherwise see no input at all.
+# Both files, on every Kafka version, not only the one matching the Kafka major version. The
+# agent's config parses `*.log4j.xml` and `*.log4j2.xml` either way, and with Kafka 3 only the
+# log4j2 parser would otherwise see no input at all.
 apiVersion: v1
 kind: ConfigMap
 metadata:

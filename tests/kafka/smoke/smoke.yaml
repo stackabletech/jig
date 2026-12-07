@@ -1,8 +1,7 @@
-# Ported from kafka-operator tests/templates/kuttl/smoke: brokers in ZooKeeper mode, one replica.
+# Brokers in ZooKeeper mode, one replica.
 #
-# The Vector agent is off here, and upstream's `VECTOR_AGGREGATOR` branches are asserted in `logging`
-# instead, the case with an aggregator: the `vector` container's env and resources, and the
-# rolegroup ConfigMap's `vector.yaml`.
+# The Vector agent is off here. `logging`, the case with an aggregator, asserts the `vector`
+# container's env and resources, and the rolegroup ConfigMap's `vector.yaml`.
 dimensions:
   - kafka_version
   - zookeeper_version
@@ -33,8 +32,8 @@ tasks:
       - check: |
           kubectl exec -n {{ namespace }} --container kafka test-kafka-broker-default-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
 
-  # Upstream never sends a record, so a broker that answers metadata requests and cannot accept a
-  # write passes everything. The address comes from the discovery ConfigMap, as a client's would,
+  # A record is sent, since a broker that answers metadata requests and cannot accept a write would
+  # pass everything else. The address comes from the discovery ConfigMap, as a client's would,
   # and the client config from the one the operator renders, so with `use_client_tls` this is a TLS
   # client against the TLS listener.
   - id: check-round-trip

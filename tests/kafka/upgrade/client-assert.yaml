@@ -1,6 +1,5 @@
 # What `client_security` changes, so each of its values is told apart before the record that crosses
-# the upgrade travels through it. Not upstream's, where nothing asserts the client listener's
-# protocol and a mistaken `use-client-tls` branch passes as plaintext.
+# the upgrade travels through it. Without it, a mistaken TLS branch would pass as plaintext.
 {%- set security = dimensions.client_security %}
 apiVersion: v1
 kind: ConfigMap

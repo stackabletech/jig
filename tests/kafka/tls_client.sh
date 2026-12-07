@@ -10,8 +10,7 @@
 # Runs in tls-client.yaml, whose truststore holds the CA of the brokers' client listener.
 # Each `list-` check is one the brokers or the client have to refuse, and the step's `rejected:`
 # names the refusal: the brokers' alert for a client certificate, the client's hostname or
-# certificate path check for the brokers. `list` is their control. Upstream's checks pass on any
-# failure.
+# certificate path check for the brokers. `list` is their control.
 set -euo pipefail
 
 bootstrap=$1

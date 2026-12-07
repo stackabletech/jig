@@ -1,5 +1,4 @@
-# Migrated from kafka-operator tests/templates/kuttl/smoke-kraft, which bundles smoke, logging and
-# client authentication for KRaft clusters into one case.
+# Smoke, logging and client authentication for KRaft clusters, in one case.
 #
 # **Needs a kafka-operator from release-26.11 on**: the agent config has the `containerdebug`
 # source, and Kafka 4.3.1 has no 26.7.0 image.
@@ -21,12 +20,11 @@
 # - Stopping the cluster stops every role group.
 #
 # Also checked: each client claim is its own check, a refusal has to be the one it names, and the
-# round trip writes and reads a record where upstream only creates and lists a topic. Upstream's
-# wrong-host check runs in a Job and dials localhost:9093, where nothing listens
-# (60_test_client_auth_tls.sh:51). Upstream's heap check is an assertion on the StatefulSet's env
-# here. Upstream's `generation: 1` on each StatefulSet is not ported: the restarter rewrites the
-# template once a mounted Secret or ConfigMap settles, so the pinned counter passes or fails by
-# timing, and `jig lint` warns about it.
+# round trip writes and reads a record. The wrong-host check connects to the brokers by IP address,
+# so the refusal comes from the client's hostname check, not from an address where nothing listens.
+# The heap check is an assertion on the StatefulSet's env. No `generation: 1` is asserted on the
+# StatefulSets: the restarter rewrites the template once a mounted Secret or ConfigMap settles, so
+# the pinned counter passes or fails by timing, and `jig lint` warns about it.
 #
 # kafka_kraft_version varies the brokers, the controllers and the client; the log configuration
 # follows it (log4j for 3, log4j2 for 4), and both custom-log-config role groups have to ship events
@@ -77,8 +75,8 @@ tasks:
     needs: [install-kafka, test-helper]
     timeout: 2m
     steps:
-      # Not upstream's, which stops at `jmx_scrape_error`: the exporter emits that one itself, also
-      # when its rules match no Kafka MBean. The broker state is no better, because the startup probe
+      # A Kafka metric, not `jmx_scrape_error`: the exporter emits that one itself, also when its
+      # rules match no Kafka MBean. The broker state is no better, because the startup probe
       # already reads it from this endpoint. The readiness probe sends Metadata requests, so a broker
       # that is ready has counted some.
       - check:

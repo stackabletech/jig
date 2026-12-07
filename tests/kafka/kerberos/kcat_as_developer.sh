@@ -4,7 +4,7 @@
 #   list             lists the topic's metadata
 #   list-plain       ... authenticating with SASL PLAIN
 #
-# kcat, as upstream, where the other Kerberos cases use the Kafka tools: with an external bootstrap
+# kcat, where the other Kerberos cases use the Kafka tools: with an external bootstrap
 # ListenerClass the bootstrap address is the node's IP, and the Java client asks the KDC for a ticket
 # to `kafka/<the name the IP resolves back to>`, a principal nobody has. librdkafka asks for
 # `kafka/<IP>`, which the bootstrap Listener's keytab holds.

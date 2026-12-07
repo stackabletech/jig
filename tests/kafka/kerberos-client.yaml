@@ -1,6 +1,5 @@
-# One long-lived client with the keytab of `developer`, in place of the Job upstream's Kerberos cases
-# run every check from in one script. Its image is read from the broker StatefulSet, so `--image`
-# reaches it too.
+# One long-lived client with the keytab of `developer`, so each check is its own step. Its image is
+# read from the broker StatefulSet, so `--image` reaches it too.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

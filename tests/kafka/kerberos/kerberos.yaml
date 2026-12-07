@@ -1,23 +1,19 @@
-# Migrated from kafka-operator tests/templates/kuttl/kerberos.
-#
 # **Needs a kafka-operator from release-26.11 on**: ZooKeeper 3.9.6 has no 26.7.0 image.
 #
 # The claim: ZooKeeper-mode brokers with a Kerberos AuthenticationClass let a client with a keytab
 # from the Kerberos SecretClass produce and consume through the bootstrap address the discovery
 # ConfigMap publishes, and offer no SASL mechanism but GSSAPI.
 #
-# Not upstream's:
-# - The round trip reads back the record it wrote, in a new consumer group each time. Upstream
-#   reuses one group for every attempt of its Job.
+# Also checked:
+# - The round trip reads back the record it wrote, in a new consumer group each time, so a record
+#   left by an earlier attempt cannot pass it.
 # - The SASL PLAIN refusal: the brokers turn down SASL PLAIN and name GSSAPI as their only mechanism.
-#   Upstream has no refusal, so a CLIENT listener accepting any SASL mechanism passes
-#   (30-access-kafka.txt.j2 only produces and consumes).
-# - One long-lived client pod in place of upstream's Job; see ../kerberos-client.yaml.
-# - No Vector agent. Upstream turns it on only when `VECTOR_AGGREGATOR` is set, and `logging` covers it.
+#   Producing and consuming alone pass with a CLIENT listener that accepts any SASL mechanism.
+# - One long-lived client pod runs every check, see ../kerberos-client.yaml.
+# - No Vector agent. `logging` covers it.
 #
-# Upstream's `kerberos-backend` and `broker-listener-class` have one value each and are fixed here;
-# jig.yaml says why. Its ServiceAccount `test-sa` and Role are the KDC's own ServiceAccount, the only
-# pod that needs the OpenShift SCC.
+# The Kerberos backend and the broker ListenerClass are fixed, and jig.yaml says why. The KDC has
+# its own ServiceAccount and Role, as the only pod that needs the OpenShift SCC.
 #
 # What tells each dimension's values apart:
 # - kerberos_realm: the client logs in to that realm, and the KDC knows no other.

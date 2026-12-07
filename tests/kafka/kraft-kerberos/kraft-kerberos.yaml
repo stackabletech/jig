@@ -1,19 +1,16 @@
-# Migrated from kafka-operator tests/templates/kuttl/kraft-kerberos.
-#
 # **Needs a kafka-operator from release-26.11 on** for Kafka 4.3.1, which has no 26.7.0 image.
 #
 # The claim: a KRaft cluster with a Kerberos AuthenticationClass forms a quorum over the mTLS
 # CONTROLLER listener, a client with a keytab produces and consumes through GSSAPI, and adding two
 # controllers and removing them again changes the voter set, not only the StatefulSet.
 #
-# Not upstream's:
-# - The Kafka tools as the client, where upstream runs kcat with an explicit offset to get past
-#   librdkafka 1.7.0 misreading Kafka 4's API versions. The round trip reads back the record it wrote.
+# Also checked:
+# - The client is the Kafka tools, since librdkafka 1.7.0 in kcat misreads Kafka 4's API versions.
+#   The round trip reads back the record it wrote.
 # - The SASL PLAIN refusal: the brokers turn down SASL PLAIN and name GSSAPI as their only mechanism.
 # - The voter count before scaling, and the round trip again after it.
-# - Scaling is a patch of `replicas`. Upstream re-applies the whole cluster with `kubectl apply`, and
-#   its scale-up leaves out the role `config:`, which drops `brokerListenerClass` and the 30s graceful
-#   shutdown for one step and rolls the brokers. The scale-down puts them back.
+# - Scaling is a patch of `replicas`, so the rest of the cluster, `brokerListenerClass` and the 30s
+#   graceful shutdown included, stays as it is and the brokers are not rolled for anything else.
 # - No Vector agent, as in `kerberos`.
 #
 # What tells each dimension's values apart:

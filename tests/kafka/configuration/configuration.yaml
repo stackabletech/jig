@@ -1,5 +1,3 @@
-# Migrated from kafka-operator tests/templates/kuttl/configuration.
-#
 # **Needs a kafka-operator newer than 26.7.0**, whose CRD takes `metadataManager: kraft` but not
 # `KRaft` (stackabletech/kafka-operator#1034). Kafka 4.3.1 has no 26.7.0 image either.
 #
@@ -22,8 +20,8 @@ consts:
     - {name: controller, cpu_min: 250m, cpu_max: 1200m, memory: 2Gi, log_dirs: 1Gi, heap: 1638}
 
 dimensions:
-  # Every KRaft version. Upstream runs only `kafka-latest`, which is 3.9.2. Both versions run here,
-  # so a plain run covers 3.9.2, whose default metadata manager would be ZooKeeper.
+  # Every KRaft version, so a plain run covers 3.9.2, whose default metadata manager would be
+  # ZooKeeper.
   - kafka_kraft_version
 
 tasks:

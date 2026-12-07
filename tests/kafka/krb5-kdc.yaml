@@ -1,4 +1,4 @@
-{#- A case that does not vary the realm runs with upstream's fixed `CLUSTER.LOCAL`. #}
+{#- A case that does not vary the realm runs with `CLUSTER.LOCAL`. #}
 {%- set realm = dimensions.kerberos_realm | default(value="CLUSTER.LOCAL") %}
 ---
 apiVersion: v1

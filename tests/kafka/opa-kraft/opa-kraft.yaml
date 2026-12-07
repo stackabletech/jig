@@ -1,5 +1,3 @@
-# Migrated from kafka-operator tests/templates/kuttl/opa-kraft.
-#
 # **Needs a kafka-operator from release-26.11 on** for Kafka 4.3.1, which has no 26.7.0 image.
 #
 # The claim: a KRaft cluster with Kerberos authentication and OPA authorization lets the principal
@@ -7,15 +5,13 @@
 # brokers forward to the controllers. Adding a controller and stopping and restarting the whole
 # cluster keep that true.
 #
-# Not upstream's:
-# - Each access claim is its own check in one client pod, where upstream runs one Job with one
-#   script. A failure names the claim.
-# - A refused record has to be refused by the authorizer. Upstream passes the producer check on any
-#   failure.
-# - The round trip reads the record it wrote, in a new consumer group each time. Upstream reuses one
-#   group and reads whatever comes next.
-# - No Vector aggregator. Upstream installs one, but its filters select OPA pods of a role group the
-#   case does not have, and nothing reads them.
+# Also checked:
+# - Each access claim is its own check in one client pod, so a failure names the claim.
+# - A refused record has to be refused by the authorizer. Any other failure of the producer does
+#   not count.
+# - The round trip reads the record it wrote, in a new consumer group each time, not whatever comes
+#   next.
+# - No Vector aggregator: nothing here reads OPA's logs.
 #
 # What tells each dimension's values apart:
 # - use_opa_tls: the brokers' OPA URL is `https` with it and `http` without, in check-opa-url. Every

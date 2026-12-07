@@ -1,5 +1,3 @@
-# Migrated from kafka-operator tests/templates/kuttl/management-access.
-#
 # **Needs a kafka-operator from release-26.11 on**, which has `clusterConfig.managementAccess` and
 # the KafkaTopic CRD. Kafka 4.3.1 has no 26.7.0 image either.
 #
@@ -15,7 +13,6 @@
 # agent-assert.yaml checks the wiring per value, and the KafkaTopic syncing checks that it works.
 #
 # Also checked: the partitions are asked of Kafka, not only read from the status the agent writes.
-# Upstream's `kafka-cli.sh` is never used there and is not ported.
 #
 # kafka_kraft_version varies the brokers the agent talks to. Nothing reads the version back.
 dimensions:

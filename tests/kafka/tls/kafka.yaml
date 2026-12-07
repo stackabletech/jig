@@ -9,7 +9,7 @@ spec:
 ---
 {%- if security == "tls_auth" %}
 # Client certificates for the CLIENT listener. Cluster-scoped, so named after the namespace, and with
-# its CA in the namespace, where upstream keeps one CA in `default` for every run.
+# its CA in the namespace, so runs do not share one.
 apiVersion: secrets.stackable.tech/v1alpha1
 kind: SecretClass
 metadata:

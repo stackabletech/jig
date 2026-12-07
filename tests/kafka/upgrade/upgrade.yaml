@@ -1,12 +1,10 @@
-# Migrated from kafka-operator tests/templates/kuttl/upgrade.
-#
 # The claim: changing `productVersion` on a KRaft cluster replaces brokers and controllers with the
 # new version, and a record written before the upgrade can be read after it, through the client
 # listener and the client config the operator renders.
 consts:
   # The version the cluster starts on. The one it upgrades to is the `kafka_kraft_version`
-  # dimension's newest. Upstream has two dimensions for this, `upgrade_old` and `upgrade_new`; a case
-  # can select only `last` from a dimension, so the old side is a const.
+  # dimension's newest. A case can select only `last` from a dimension, so the old side is a
+  # const.
   upgrade_from: "3.9.2"
 
 dimensions:
@@ -32,8 +30,8 @@ tasks:
           pod: test-kafka-broker-default-0
           container: kafka
           args: [write, "{{ vars.bootstrap }}", written before the upgrade]
-      # Not upstream's, which writes and only reads after the upgrade: a read that fails there could
-      # as well be a write that never arrived.
+      # Read back before the upgrade too: a read that fails only after it could as well be a write
+      # that never arrived.
       - &read-record
         check:
           program: ../records.sh

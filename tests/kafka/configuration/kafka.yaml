@@ -58,7 +58,7 @@ spec:
       containers:
         - name: kafka
           # `$jig/exact`: the claim is what the operator computed, so a request or limit it adds is
-          # a change worth seeing here. Upstream matches these as a subset, for brokers only.
+          # a change worth seeing here, for controllers as well as brokers.
           resources:
             requests:
               $jig/exact: true
@@ -76,8 +76,8 @@ spec:
           requests:
             storage: {{ row.log_dirs }}
 {%- if row.name == "broker" %}
-    # The bootstrap Listener's volume, which only brokers have. Positional, as upstream: the list
-    # has no key in the StatefulSet schema.
+    # The bootstrap Listener's volume, which only brokers have. Positional: the list has no key in
+    # the StatefulSet schema.
     - metadata:
         name: listener-bootstrap
 {%- endif %}

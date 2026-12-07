@@ -1,5 +1,3 @@
-# Migrated from kafka-operator tests/templates/kuttl/delete-rolegroup.
-#
 # The claim: removing a rolegroup from a KafkaCluster removes everything the operator created for it,
 # takes its bootstrap address out of the discovery ConfigMap, and leaves the other rolegroup serving.
 #
@@ -23,9 +21,9 @@ tasks:
     steps:
       - manifests: kafka.yaml
 
-  # Upstream's 90-shutdown-kafka is not ported. It scales the brokers to zero so they do not hang on
-  # ZooKeeper while the namespace is deleted; teardown here deletes in reverse order of application,
-  # and `gracefulShutdownTimeout: 30s` bounds a broker that hangs anyway.
+  # The brokers are not scaled to zero before the namespace goes. Teardown deletes in reverse order
+  # of application, so ZooKeeper outlives them, and `gracefulShutdownTimeout: 30s` bounds a broker
+  # that hangs anyway.
   - id: remove-rolegroup
     needs: [install-kafka]
     timeout: 10m

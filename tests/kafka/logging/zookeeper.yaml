@@ -36,7 +36,7 @@ status:
   readyReplicas: 1
   replicas: 1
 ---
-# Not upstream's, which installs Kafka once the StatefulSet is ready. The `kafka` container reads
+# Waits for more than a ready StatefulSet before Kafka is installed. The `kafka` container reads
 # `ZOOKEEPER` from the ZNode's discovery ConfigMap, which the ZooKeeper operator writes only once it
 # reaches the server, which can be minutes after the StatefulSet is ready. Until then the container
 # cannot be created, and when the ConfigMap appears the operator rolls the StatefulSet. The Vector

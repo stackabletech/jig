@@ -349,8 +349,8 @@ metadata:
     app.kubernetes.io/instance: test-kafka
     app.kubernetes.io/managed-by: kafka.stackable.tech_kafkacluster
     app.kubernetes.io/name: kafka
-    # The image's full version, not the bare product version. Upstream writes
-    # `<version>-stackable0.0.0-dev`, which holds only against a 0.0.0-dev operator.
+    # The image's full version, not the bare product version. A fixed `<version>-stackable0.0.0-dev`
+    # would hold only against a 0.0.0-dev operator.
     app.kubernetes.io/version:
       $jig/regex: '{{ dimensions.kafka_version.version | replace(from=".", to="[.]") }}-stackable[0-9].*'
     stackable.tech/vendor: Stackable
@@ -363,9 +363,9 @@ data:
   $jig/exact: true
   KAFKA: test-kafka-broker-default-bootstrap.{{ namespace }}.svc.cluster.local:{{ client_port }}
 ---
-# The rendered broker config, exactly. Any change to what the operator renders fails here, which is
-# upstream's intent for this snapshot; configOverrides at role and group level show in
-# `compression.type` and the two `controller.quorum.*` lines.
+# The rendered broker config, exactly. Any change to what the operator renders fails here, on
+# purpose. configOverrides at role and group level show in `compression.type` and the two
+# `controller.quorum.*` lines.
 #
 # The `${file:...}` and `${env:...}` placeholders are resolved in the pod at startup by
 # `config-utils template`, so the ConfigMap holds them verbatim.

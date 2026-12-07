@@ -1,5 +1,3 @@
-# Migrated from kafka-operator tests/templates/kuttl/tls.
-#
 # **Needs a kafka-operator from release-26.11 on**: ZooKeeper 3.9.6 has no 26.7.0 image.
 #
 # The claim: the brokers' CLIENT listener speaks what `client_security` asks for. Plaintext carries
@@ -7,24 +5,23 @@
 # certificate path and hostname checks for another CA and an IP address. Client authentication also
 # refuses a client without a certificate and one with a certificate the SecretClass CA did not sign.
 #
-# `client_security` replaces upstream's `use-client-tls` x `use-client-auth-tls`; jig.yaml says why.
+# `client_security` is one dimension of three values, not a TLS flag times a client-auth flag, and
+# jig.yaml says why.
 #
-# Not upstream's:
-# - Any check without TLS: upstream runs `true` (50-assert.yaml.j2:10).
+# Also checked:
+# - Plaintext gets a check too.
 # - client-assert.yaml, the protocol and port the operator configures.
-# - A record round trip. Upstream creates and lists a topic.
-# - Each refusal fails only for its own reason. Upstream's pass on any failure: its wrong-certificate
-#   check swaps keystore and truststore together, so the client distrusts the brokers before it
-#   shows a certificate (30_test_client_auth_tls.sh:61), and its no-certificate check speaks
-#   plaintext to a TLS port (:39).
-# - Upstream's plaintext request to the server-TLS port (30_test_client_tls.sh:39) is not ported: a
-#   plaintext client sees only a dropped connection, as it would from a dead port, and
-#   client-assert.yaml and the TLS round trip already show the listener speaks TLS.
-# - The refusals run from a client pod (../tls-client.yaml) with the round trip as their control;
-#   upstream runs them inside a broker, with the broker's own certificate. The scripts are copied in
-#   by `program:`, so the brokers' `test-scripts` mount and its ConfigMap, and upstream's fixed
-#   `wrong_*.p12` stores, are not ported.
-# - The client-auth SecretClass keeps its CA in the namespace, where upstream shares one in `default`.
+# - A record round trip.
+# - Each refusal fails only for its own reason. The wrong-certificate check keeps the truststore
+#   that trusts the brokers, so the client shows its certificate, and the no-certificate check
+#   speaks TLS.
+# - No plaintext request to the server-TLS port: a plaintext client sees only a dropped connection,
+#   as it would from a dead port, and client-assert.yaml and the TLS round trip already show the
+#   listener speaks TLS.
+# - The refusals run from a client pod (../tls-client.yaml) with the round trip as their control,
+#   not inside a broker with the broker's own certificate. The scripts are copied in by `program:`,
+#   so the brokers need no `test-scripts` mount.
+# - The client-auth SecretClass keeps its CA in the namespace, so runs do not share one.
 # - No Vector agent, as in `kerberos`.
 #
 # kafka_version: brokers and client run it. Nothing reads it back.
@@ -51,7 +48,7 @@ tasks:
     steps:
       - manifests: client-assert.yaml
 
-  # Through the client config the operator renders, from inside a broker, as upstream.
+  # Through the client config the operator renders, from inside a broker.
   - id: check-round-trip
     needs: [install-kafka]
     timeout: 3m
