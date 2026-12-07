@@ -26,8 +26,8 @@
 #
 # The `executor` values make no claim about LDAP. Each runs the DAG.
 #
-# With the Vector agent off, KubernetesExecutor deletes its task pods itself, so nothing cleans them
-# up. dag_run.py checks the log endpoint from the test helper.
+# With the Vector agent off, KubernetesExecutor deletes its task pods itself, so the case has no
+# step that deletes them. dag_run.py checks the log endpoint from the test helper.
 dimensions:
   # Newest only: the LDAP login is Flask-AppBuilder code shipped with each version.
   - airflow_version: last

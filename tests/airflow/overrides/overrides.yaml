@@ -10,7 +10,7 @@
 # KubernetesExecutor. Nothing here runs a DAG, so a task pod is never started; the template is what
 # Airflow starts one from.
 #
-# Nothing here starts a task pod, so nothing cleans task pods up.
+# Nothing here starts a task pod, so the case has no step that deletes task pods.
 dimensions:
   - airflow_version: last
   - executor

@@ -58,8 +58,8 @@ spec:
 {%- endif %}
   schedulers:
     config:
-      # A scheduler stopping during a DAG run is killed only after this, and longer waits for its
-      # restarts make the metrics check time out.
+      # A scheduler stopping during a DAG run is killed only after this, and its restarts have made
+      # the metrics check time out.
       gracefulShutdownTimeout: 30s
       logging:
         enableVectorAgent: false

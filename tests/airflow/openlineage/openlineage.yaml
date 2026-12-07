@@ -27,8 +27,8 @@
 # nothing sent without the token when they are on.
 #
 # The receiver has no Role, RoleBinding or ServiceAccount: receiver.yaml sets its fixed user only off
-# OpenShift. With the Vector agent off, KubernetesExecutor deletes its task pods itself, so nothing
-# cleans them up.
+# OpenShift. With the Vector agent off, KubernetesExecutor deletes its task pods itself, so the case
+# has no step that deletes them.
 dimensions:
   - airflow_version: last
   - executor

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # Reads bash_task's log of a run of `example_trigger_target_dag` through the REST API, as the admin
 # from `credentials.yaml`, and requires it to come from MinIO and to hold the line the task echoed.
-# One attempt per call; the step retries it.
+# One attempt per call. The step retries it.
 #
 # Usage: remote_log.py <run id>
 #

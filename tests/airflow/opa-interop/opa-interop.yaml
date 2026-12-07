@@ -12,8 +12,9 @@
 # - john.doe's refusal has to be a 403 with Airflow's body. Any status but 200 would pass on an
 #   Airflow failing the request for any reason.
 # - The checks run from the test helper, through the webserver's Service.
-# - The suite's PostgreSQL fixture serves this case too, because nothing here depends on the chart
-#   version.
+#
+# The suite's PostgreSQL fixture serves this case too, because nothing here depends on the chart
+# version.
 dimensions:
   - airflow_version: last
 

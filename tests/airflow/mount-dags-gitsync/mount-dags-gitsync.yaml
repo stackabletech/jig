@@ -3,8 +3,8 @@
 #
 # The claim: git-sync clones the private repository stackable-airflow/dags with the credentials of
 # the `git_access` value, Airflow parses `sparkapp_dag` from the clone, and a run of it submits a
-# SparkApplication that succeeds. Triggering the run and reading metrics alone would pass with a DAG
-# that never ran. Only the operator's ServiceAccount may create SparkApplications, through a Role.
+# SparkApplication that succeeds, which is what shows the DAG ran. Only the operator's
+# ServiceAccount may create SparkApplications, through a Role.
 #
 # What tells the `executor` values apart: worker-assert.yaml for Celery, `check-task-pod-template`
 # for the KubernetesExecutor, whose task pods also need git-sync to find the DAG at all. The Celery

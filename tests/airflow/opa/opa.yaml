@@ -11,8 +11,10 @@
 # - `is_authorized_view` is asked through GET /api/v2/providers, with a rule of its own. Opening
 #   `/home` as each user gets 200 under any policy: Airflow 3 asks for no view called WEBSITE.
 # - The asset is looked up by id from the list.
-# - `WTF_CSRF_ENABLED` stays on, since nothing here posts a form, and the test helper has no `tls`
-#   volume, since every request here is plain HTTP.
+#
+# `WTF_CSRF_ENABLED` stays on, since nothing here posts a form, and the test helper has no `tls`
+# volume, since every request here is plain HTTP. The suite's credentials.yaml also creates the
+# Redis credentials Secret, which no role reads in a KubernetesExecutor cluster.
 dimensions:
   # Every version: the OPA auth manager ships inside each Airflow image.
   - airflow_version

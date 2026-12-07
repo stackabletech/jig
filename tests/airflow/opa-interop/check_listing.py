@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # Lists and reads DAGs as jane.doe, whom the policy allows everything and whose role Public allows
 # nothing, and as john.doe, whom the policy allows nothing and whose role Admin allows everything.
-# One attempt per call; the step retries it.
+# One attempt per call. The step retries it.
 import requests
 
 BASE = "http://airflow-webserver:8080"

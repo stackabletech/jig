@@ -8,7 +8,8 @@
 #
 # Ready StatefulSets and the sidecar's log do not show that a DAG from the clone reached Airflow.
 # `check-dag` does. The SecretClass names carry the namespace, so two runs of the case can share a
-# cluster, and git-proxy.yaml says why autoTls generates the CA.
+# cluster, and git-proxy.yaml says why autoTls generates the CA. The suite's git-credentials.yaml
+# also creates a `git-sync-ssh` Secret, which nothing here uses: no clone goes over SSH.
 dimensions:
   - airflow_version: last
 

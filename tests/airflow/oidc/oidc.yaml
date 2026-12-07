@@ -10,9 +10,10 @@
 #   list read with the login's cookie.
 # - config-assert.yaml, which shows the second provider reaches the config. It cannot be logged in
 #   through: the operator names both providers `keycloak`, and Flask-AppBuilder finds the first.
-# - Keycloak 26.8.1, as in the other suites, and nginx-unprivileged pinned to a version. Nothing logs
-#   in to Keycloak's admin console, so it has no admin login.
-# - login.py takes the namespace as an argument.
+#
+# Keycloak is 26.8.1, as in the other suites, and nginx-unprivileged is pinned to a version. Nothing
+# logs in to Keycloak's admin console, so it has no admin login. login.py takes the namespace as an
+# argument.
 consts:
   nginx_version: "1.30.6-alpine"
   keycloaks:

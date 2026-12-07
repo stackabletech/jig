@@ -1,5 +1,6 @@
 #
-# The Vector agent is off in this case. The `logging` case asserts the `vector` container's env.
+# The Vector agent is off in this case, so the `vector` container's env is not checked here, and no
+# other case checks it either.
 ---
 apiVersion: airflow.stackable.tech/v1alpha1
 kind: AirflowCluster
