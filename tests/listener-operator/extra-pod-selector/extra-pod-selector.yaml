@@ -27,7 +27,10 @@ tasks:
     timeout: 1m
     steps:
       - manifests: service-assert.yaml
+      # Held, because the EndpointSlice controller may not have processed the ready pods yet when
+      # the empty slice is first seen, and a selector matching both pods would show only later.
       - manifests: no-endpoint-assert.yaml
+        remains: 10s
 
   - id: one-pod-selected
     needs: [no-pod-selected, client]
