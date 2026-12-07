@@ -6,10 +6,12 @@ namespace=$1
 key_length=$2
 if [ "$3" = true ]; then
     cert_name=custom-tls.crt
+    key_name=custom-tls.key
     ca_name=custom-ca.crt
-    default_names=(tls.crt ca.crt)
+    default_names=(tls.crt tls.key ca.crt)
 else
     cert_name=tls.crt
+    key_name=tls.key
     ca_name=ca.crt
     default_names=()
 fi
@@ -21,6 +23,10 @@ fail() {
 
 for dir in /stackable/tls-3d /stackable/tls-42h; do
     test -f "$dir/$cert_name" || fail "$dir has no $cert_name: $(ls "$dir")"
+    test -f "$dir/$key_name" || fail "$dir has no $key_name: $(ls "$dir")"
+    # The key under its name has to be the one the certificate was issued for.
+    [ "$(openssl x509 -in "$dir/$cert_name" -noout -pubkey)" = "$(openssl pkey -in "$dir/$key_name" -pubout)" ] \
+        || fail "$dir/$key_name is not the key of $dir/$cert_name"
     for name in "${default_names[@]}"; do
         test ! -e "$dir/$name" || fail "$dir has $name besides its custom name"
     done
@@ -44,6 +50,17 @@ check_lifetime() {
 check_lifetime "/stackable/tls-3d/$cert_name" 57 72
 # 31d requested, capped at the class's 42h.
 check_lifetime "/stackable/tls-42h/$cert_name" 33 42
+
+# With jitter-factor 0.001 the jitter is at most 172s of the requested 2d. The operator backdates
+# notBefore by 5 minutes, so the validity is 2d plus 300s less the jitter. The default factor of 0.2
+# takes up to 9.6h off, and lands in this window about once in 200 runs.
+not_before=$(openssl x509 -in /stackable/tls-low-jitter/tls.crt -noout -startdate | sed -e 's/^notBefore=//')
+not_after=$(openssl x509 -in /stackable/tls-low-jitter/tls.crt -noout -enddate | sed -e 's/^notAfter=//')
+validity=$(( $(date -d "$not_after" +%s) - $(date -d "$not_before" +%s) ))
+longest=$(( 48 * 3600 + 300 ))
+if [ "$validity" -gt "$longest" ] || [ "$validity" -lt $(( longest - 173 )) ]; then
+    fail "/stackable/tls-low-jitter/tls.crt is valid for ${validity}s, expected between $(( longest - 173 ))s and ${longest}s"
+fi
 
 san="DNS:my-tls-service.$namespace.svc.cluster.local"
 for dir in /stackable/tls-3d /stackable/tls-42h; do

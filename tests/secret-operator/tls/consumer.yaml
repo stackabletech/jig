@@ -21,6 +21,8 @@ spec:
           mountPath: /stackable/tls-42h
         - name: tls-domain-components
           mountPath: /stackable/tls-domain-components
+        - name: tls-low-jitter
+          mountPath: /stackable/tls-low-jitter
   volumes:
     - name: tls-3d
       ephemeral:
@@ -32,6 +34,7 @@ spec:
               secrets.stackable.tech/backend.autotls.cert.lifetime: 3d
 {%- if dimensions.custom_secret_names %}
               secrets.stackable.tech/format.tls-pem.cert-name: custom-tls.crt
+              secrets.stackable.tech/format.tls-pem.key-name: custom-tls.key
               secrets.stackable.tech/format.tls-pem.ca-name: custom-ca.crt
 {%- endif %}
           spec:
@@ -52,6 +55,7 @@ spec:
               secrets.stackable.tech/backend.autotls.cert.lifetime: 31d
 {%- if dimensions.custom_secret_names %}
               secrets.stackable.tech/format.tls-pem.cert-name: custom-tls.crt
+              secrets.stackable.tech/format.tls-pem.key-name: custom-tls.key
               secrets.stackable.tech/format.tls-pem.ca-name: custom-ca.crt
 {%- endif %}
           spec:
@@ -69,6 +73,24 @@ spec:
               secrets.stackable.tech/class: tls-{{ namespace }}
               secrets.stackable.tech/scope: pod
               secrets.stackable.tech/backend.autotls.cert.domain-components-in-subject-dn: "true"
+          spec:
+            storageClassName: secrets.stackable.tech
+            accessModes:
+              - ReadWriteOnce
+            resources:
+              requests:
+                storage: "1"
+    # A jitter factor of 0.001 takes at most 172.8s off the 2d it asks for, where the default 0.2
+    # takes up to 9.6h.
+    - name: tls-low-jitter
+      ephemeral:
+        volumeClaimTemplate:
+          metadata:
+            annotations:
+              secrets.stackable.tech/class: tls-{{ namespace }}
+              secrets.stackable.tech/scope: pod
+              secrets.stackable.tech/backend.autotls.cert.lifetime: 2d
+              secrets.stackable.tech/backend.autotls.cert.jitter-factor: "0.001"
           spec:
             storageClassName: secrets.stackable.tech
             accessModes:
