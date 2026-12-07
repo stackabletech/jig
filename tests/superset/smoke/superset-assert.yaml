@@ -346,4 +346,3 @@ data:
     SUPERSET_WEBSERVER_TIMEOUT = 300
     TALISMAN_ENABLED = False
     ROLE_FOOTER_VAR = "role-value"
-
