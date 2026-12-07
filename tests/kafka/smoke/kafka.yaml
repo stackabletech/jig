@@ -372,6 +372,7 @@ data:
 #   certificates, and both the internal and the controller listener use SSL.
 # - The client listener's protocol follows `use_client_tls`, and so does the client config the
 #   round trip reads.
+# - The data directory and controlled shutdown, which only a broker restart would exercise.
 # - The JVM's DNS cache TTLs.
 apiVersion: v1
 kind: ConfigMap
@@ -383,12 +384,14 @@ data:
   broker.properties:
     $jig/lines:
       - compression.type=snappy
+      - controlled.shutdown.enable=true
       - controller.quorum.election.backoff.max.ms=2000
       - controller.quorum.fetch.timeout.ms=3000
       - inter.broker.listener.name=INTERNAL
       - listener.name.internal.ssl.client.auth=required
       - listener.security.protocol.map=CLIENT\:{% if tls %}SSL{% else %}PLAINTEXT{% endif %},INTERNAL\:SSL,CONTROLLER\:SSL
       - listeners=CLIENT\://0.0.0.0\:{{ client_port }},INTERNAL\://0.0.0.0\:19093
+      - log.dirs=/stackable/data/topicdata
   client.properties:
     $jig/lines:
 {%- if tls %}
