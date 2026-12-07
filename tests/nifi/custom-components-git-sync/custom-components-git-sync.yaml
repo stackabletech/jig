@@ -7,7 +7,7 @@
 # With the 26.7.0 operators, NiFi 2.12.0 cannot run: it has no 26.7.0 image.
 #
 # The secret operator issues the proxy's certificate. NiFi uses the Kubernetes state manager,
-# because nothing here reads ZooKeeper.
+# because nothing here needs ZooKeeper.
 dimensions:
   # Every version: the Python processor API and NAR loading are NiFi's own.
   - nifi_version
