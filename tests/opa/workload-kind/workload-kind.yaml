@@ -1,19 +1,17 @@
-# Ported from opa-operator tests/templates/kuttl/workload-kind: the servers switched from the
-# `DaemonSet` default to a `Deployment` and back, and a PodDisruptionBudget asked for on a DaemonSet
-# refused.
+# The servers switched from the `DaemonSet` default to a `Deployment` and back, and a
+# PodDisruptionBudget asked for on a DaemonSet refused.
 #
 # Needs opa-operator 26.11.0 or later, where `workloadKind` and the PodDisruptionBudget arrived.
 #
 # Also checked: after each switch one user is allowed and one denied, at the URL the discovery
-# ConfigMap gives a client, which goes through the role Service. Upstream asserts the Pod labels the
-# Service selects on and says that is the point, but never sends a request through it. The Pods
-# themselves are asserted too, so a decision cannot come from a Pod of the kind just replaced.
+# ConfigMap gives a client, which goes through the role Service, so the Service's selector is
+# proven by a request rather than by the Pod labels alone. The Pods themselves are asserted too, so
+# a decision cannot come from a Pod of the kind just replaced.
 #
-# Upstream's refused budget asserts that the DaemonSet exists and the budget does not, both of which
-# already held before the refused change, so they passed on the first poll. Here they have to hold
-# for 30s.
+# For the refused budget, the DaemonSet existing and the budget not existing both already hold
+# before the refused change, so they would pass on the first poll. They have to hold for 30s.
 #
-# The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
+# The Vector agent is off. The `logging` case covers it.
 dimensions:
   # Newest only: the Pod template is the same for both workload kinds, so no OPA version behaves
   # differently here.

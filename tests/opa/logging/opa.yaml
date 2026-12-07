@@ -136,7 +136,7 @@ status:
   conditions[type=Available]:
     status: "True"
 ---
-# The Vector sidecar, which upstream asserts in `smoke` only when run with an aggregator.
+# The Vector sidecar.
 #
 # `check-log-aggregation` proves events arrive. It cannot see an env var that leaves the agent
 # healthy while shipping unattributable events, or the agent's resources, which nothing exercises.

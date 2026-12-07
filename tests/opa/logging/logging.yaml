@@ -1,14 +1,12 @@
-# Migrated from opa-operator tests/templates/kuttl/logging.
-#
 # Checks that the log output of OPA and of every sidecar reaches a Vector aggregator in the expected
 # shape. The aggregator's Vector config filters events per container, and the python check asserts
 # every one of those counters moved.
 #
-# This is also the only OPA case with a Vector agent, so it owns the sidecar assertions that
-# upstream's `smoke` makes when run with an aggregator: the `vector` container's env and resources in
-# opa.yaml, and the rolegroup ConfigMap's `vector.yaml` in vector-config-assert.yaml.
+# This is also the only OPA case with a Vector agent, so it owns the sidecar assertions: the
+# `vector` container's env and resources in opa.yaml, and the rolegroup ConfigMap's `vector.yaml`
+# in vector-config-assert.yaml.
 #
-# Upstream has no custom-log-config rolegroup here, so neither has the port.
+# There is no custom-log-config rolegroup.
 #
 # The aggregator expects `containerdebug` logs, which opa-operator ships from release-26.11 on, so
 # the aggregation check fails against 26.7.0.

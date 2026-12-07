@@ -25,7 +25,7 @@ customConfig:
       type: filter
       inputs: [vector]
       condition: is_null(.errors)
-    # `.file == "current"` is not upstream's. The prepared file holds a valid server and a valid
+    # `.file == "current"` matters: the prepared file holds a valid server and a valid
     # decision event, and the agent reads it as the `opa` container's, so without it both counters
     # pass on the prepared events alone.
     filteredAutomaticLogConfigServerOpaDecision:

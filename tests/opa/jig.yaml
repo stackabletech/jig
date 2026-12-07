@@ -1,5 +1,3 @@
-# Level with stackabletech/opa-operator `tests/` at commit 76b4af17ee (2026-11-24).
-#
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.opa_version`).
 
 # Fixture versions nothing distinguishes.

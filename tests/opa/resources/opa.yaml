@@ -45,8 +45,7 @@ spec:
                   limits:
                     cpu: 150m
 ---
-# The operator's claim that every rolegroup's pods are ready. Upstream waits for the rollout of two
-# of the three DaemonSets.
+# The operator's claim that every rolegroup's pods are ready, all three DaemonSets included.
 apiVersion: opa.stackable.tech/v1alpha1
 kind: OpaCluster
 metadata:

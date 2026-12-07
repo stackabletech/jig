@@ -1,17 +1,15 @@
-# Ported from opa-operator tests/templates/kuttl/config-overrides: `configOverrides` on `config.json`
-# at role and rolegroup level, merged as JSON merge patches in that order.
+# `configOverrides` on `config.json` at role and rolegroup level, merged as JSON merge patches in
+# that order.
 #
 # Needs opa-operator 26.7.0 or later, where `configOverrides` for `config.json` arrived. With the
 # 26.7.0 operators, run `--set opa_version=1.16.2`: OPA 1.20.2 has no 26.7.0 image.
 #
-# Not upstream's in this form. Upstream reads OPA's `/v1/config` and checks four values, so a patch
-# that also dropped keys it does not look at, or replaced `bundles.stackable` instead of merging into
-# it, would pass. Here the rendered file is asserted exactly, and `check-running-config` reads the
-# running server's config and asks the default decision endpoint, the one place `default_decision`
-# changes behaviour. Upstream's `hello` rule is unconditional, so its answer would not show which
-# input reached it; here it depends on the input.
+# The rendered file is asserted exactly, so a patch that also dropped other keys, or replaced
+# `bundles.stackable` instead of merging into it, fails. `check-running-config` reads the running
+# server's config and asks the default decision endpoint, the one place `default_decision` changes
+# behaviour. The rule's answer depends on the input, so it shows which input reached it.
 #
-# The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
+# The Vector agent is off. The `logging` case covers it.
 dimensions:
   # Newest only: the merge is the operator's, and no assertion here could tell one OPA version from
   # another.

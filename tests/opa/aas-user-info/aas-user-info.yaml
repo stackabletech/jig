@@ -1,15 +1,13 @@
-# Ported from opa-operator tests/templates/kuttl/aas-user-info: OPA's user-info-fetcher reading a
-# subject's claims from an XFSC AAS Claims Information Point, which aas.py stands in for.
-#
-# The stand-in runs on the testing-tools image rather than upstream's `python:3.9`, since it needs
-# only the standard library.
+# OPA's user-info-fetcher reading a subject's claims from an XFSC AAS Claims Information Point,
+# which aas.py stands in for. The stand-in runs on the testing-tools image, since it needs only the
+# standard library.
 #
 # Also checked: the whole user info is compared, so an id other than the one asked for, or a
-# username the AAS cannot have, fails. Upstream checks only that `id` and `username` are present
-# (test-regorule.py:17-18). A lookup by username, which the AAS backend cannot serve, has to be
-# refused as unsupported.
+# username the AAS cannot have, fails. Checking only that `id` and `username` are present would
+# not notice either. A lookup by username, which the AAS backend cannot serve, has to be refused
+# as unsupported.
 #
-# The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
+# The Vector agent is off. The `logging` case covers it.
 #
 # With the 26.7.0 operators, run `--set opa_version=1.16.2`: OPA 1.20.2 has no 26.7.0 image.
 dimensions:

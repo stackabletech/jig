@@ -1,30 +1,27 @@
-# Ported from opa-operator tests/templates/kuttl/data-hub-resource-info: OPA's resource-info-fetcher
-# reading tags, domains, data products and owners of Trino, Kafka and Superset resources from a
-# DataHub that requires a token on every request.
+# OPA's resource-info-fetcher reading tags, domains, data products and owners of Trino, Kafka and
+# Superset resources from a DataHub that requires a token on every request.
 #
 # Needs opa-operator 26.11.0 or later, where the resource-info-fetcher arrived.
 #
 # DataHub ingests Trino's `tpch.sf1`, two Kafka topics and one Superset chart and dashboard, and
-# create_metadata.py, upstream's script, attaches different metadata to each. resource_info.py asks
+# create_metadata.py attaches different metadata to each. resource_info.py asks
 # OPA for each resource by its coordinates and by the raw URN.
 #
-# Not upstream's:
+# Also checked:
 # - The records are compared with `inCatalog`, and a table Trino has but DataHub does not,
-#   `tpch.tiny.nation`, has to answer `inCatalog: false`. Upstream drops the field
-#   (40_test-regorule.py:87-101), so its unannotated topic `page-views` (:144) passes for a URN
-#   DataHub never heard of, since the fetcher answers both with an empty record.
+#   `tpch.tiny.nation`, has to answer `inCatalog: false`. Without the field, an unannotated topic
+#   passes for a URN DataHub never heard of, since the fetcher answers both with an empty record.
 # - `test-opa-bad-token` gets a token GMS did not sign, and its fetcher has to answer that GMS
-#   refused it. Upstream asserts only that the right token works, which a GMS without authentication
-#   passes too.
-# - The ingestion Jobs read the `tls` SecretClass's CA as PEM, instead of extracting it from the
-#   PKCS12 store in an init container running as root.
+#   refused it. A GMS without authentication would pass a check of the right token alone.
+# - The ingestion Jobs read the `tls` SecretClass's CA as PEM, so they need no init container
+#   running as root to extract it from the PKCS12 store.
 # - The Trino, Kafka and Superset versions, and the charts', are consts here, not one-value
 #   dimensions, since nothing tells versions apart.
 #
 # The PAT the fetcher and the ingestion use is minted at run time, so it becomes a Secret through
 # shell.
 #
-# The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
+# The Vector agent is off. The `logging` case covers it.
 consts:
   trino_version: "483"
   kafka_version: "4.2.1"

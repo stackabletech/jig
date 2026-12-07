@@ -1,6 +1,4 @@
-# The Vector agent's whole config, from stackabletech/opa-operator's `vector.yaml`. Upstream's
-# `smoke` greps it for three markers when run with an aggregator and leaves the rest to the
-# operator's `vector test` unit tests.
+# The Vector agent's whole config, from stackabletech/opa-operator's `vector.yaml`.
 #
 # `check-log-aggregation` fails on a wrong source, input or endpoint, since events stop arriving.
 # What it cannot see is a setting that changes how they arrive: `compression`, `keepalive`, a buffer

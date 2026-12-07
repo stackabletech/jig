@@ -1,5 +1,4 @@
-# Ported from opa-operator tests/templates/kuttl/keycloak-user-info: OPA's user-info-fetcher reading
-# users and their groups from Keycloak's admin API.
+# OPA's user-info-fetcher reading users and their groups from Keycloak's admin API.
 #
 # **Needs an opa-operator newer than 26.7.0.** Before stackabletech/opa-operator#863 the user-info
 # rego library hands a failed lookup's error envelope to the policy as if it were user info, which
@@ -8,14 +7,12 @@
 # Keycloak serves below `/auth` and the fetcher's `rootPath` points there, so a user id or name has
 # to become one path segment below a prefix, which stackabletech/opa-operator#909 fixed.
 #
-# Keycloak is `consts.keycloak_version` from jig.yaml, where upstream pins 23.0.1. Its admin user
-# is left out: nothing logs in as it, since the fetcher authenticates as its own client in the user
-# realm.
+# Keycloak is `consts.keycloak_version` from jig.yaml. Its admin user is left out: nothing logs in
+# as it, since the fetcher authenticates as its own client in the user realm.
 #
-# The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
+# The Vector agent is off. The `logging` case covers it.
 #
-# One combination. Upstream's OPA, Keycloak and OpenShift dimensions each have one value here, and
-# OpenShift is a cluster fact.
+# One combination: OPA and Keycloak have one version each here, and OpenShift is a cluster fact.
 dimensions:
   - opa_version: last
 
@@ -39,10 +36,10 @@ tasks:
     steps:
       - manifests: test-runner.yaml
 
-  # Upstream checks groups, and customAttributes only as empty. Here alice carries an attribute, and
-  # a user the realm does not have must come back with no user info rather than an error envelope
-  # read as one. A program because jig cannot send a request to a Service inside the cluster, and
-  # the lookup by id needs the id the lookup by name returned.
+  # Checks groups and customAttributes: alice carries an attribute, and a user the realm does not
+  # have must come back with no user info rather than an error envelope read as one. A program
+  # because jig cannot send a request to a Service inside the cluster, and the lookup by id needs
+  # the id the lookup by name returned.
   - id: check-user-info
     needs: [install-opa, test-runner]
     timeout: 3m

@@ -1,7 +1,6 @@
-# Ported from opa-operator tests/templates/kuttl/smoke: one OpaCluster with a one-rule bundle, with and
-# without TLS.
+# One OpaCluster with a one-rule bundle, with and without TLS.
 #
-# The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
+# The Vector agent is off. The `logging` case covers it.
 #
 # With the 26.7.0 operators, run `--set opa_version=1.16.2`: OPA 1.20.2 has no 26.7.0 image.
 #
@@ -37,12 +36,11 @@ tasks:
     steps:
       - manifests: ../test-runner.yaml
 
-  # Not upstream's in this form. Upstream asks for `data.test` and checks `hello` is true, a rule
-  # with no condition, so any loaded bundle passes and nothing is ever denied. Here one request is
-  # allowed and one denied by the same rule, at the URL the discovery ConfigMap gives a client, and
-  # each decision carries the version the server runs. Before the first bundle is loaded the rule
-  # is undefined and OPA leaves `result` out, which the check waits out. `ca:` is ignored for the
-  # `http` URL without TLS. The discovery URL ends with `/`.
+  # A rule with no condition would pass on any loaded bundle and never deny anything. So one request
+  # is allowed and one denied by the same rule, at the URL the discovery ConfigMap gives a client,
+  # and each decision carries the version the server runs. Before the first bundle is loaded the
+  # rule is undefined and OPA leaves `result` out, which the check waits out. `ca:` is ignored for
+  # the `http` URL without TLS. The discovery URL ends with `/`.
   - id: check-decisions
     needs: [test-runner]
     timeout: 3m

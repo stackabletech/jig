@@ -51,7 +51,7 @@ spec:
     config:
       logging:
         enableVectorAgent: false
-    # Each value differs from its name, unlike upstream's, so the assertion reads the value and not
+    # Each value differs from its name, so the assertion reads the value and not
     # the name twice. `SERVER_FROM_ROLE_GROUP_ENV_VAR` is set on both levels and the rolegroup's wins.
     envOverrides:
       SERVER_ROLE_LEVEL_ENV_VAR: role

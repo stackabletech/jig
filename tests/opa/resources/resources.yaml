@@ -1,5 +1,3 @@
-# Migrated from opa-operator tests/templates/kuttl/resources.
-#
 # The claim: a resource setting can arrive three ways, the role's config, a rolegroup override of
 # it, and a Kubernetes podOverride, and each one arrives where it should without leaking into the
 # others.
@@ -26,7 +24,7 @@ tasks:
   - id: install-opa
     timeout: 10m
     steps:
-      # Upstream's: rejects a container whose cpu limit is more than five times its request, or
+      # Rejects a container whose cpu limit is more than five times its request, or
       # whose memory limit differs from its request.
       - manifests: limit-range.yaml
       - manifests: opa.yaml
