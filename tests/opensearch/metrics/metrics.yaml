@@ -1,6 +1,5 @@
-# Ported from opensearch-operator tests/templates/kuttl/metrics: the Prometheus exporter of each node
-# is scraped where the operator's Service annotations say, by an anonymous user allowed only to
-# monitor.
+# The Prometheus exporter of each node is scraped where the operator's Service annotations say, by
+# an anonymous user allowed only to monitor.
 #
 # **Needs opensearch-operator 26.3.0 or newer** by its changelog, for the security settings (#117).
 # Run on 26.11.0 only.
@@ -10,9 +9,8 @@
 # credentials, and the values are the cluster's: three nodes, green, and as many documents in an
 # index as were written to it. The anonymous user gets the metrics and may not search.
 #
-# Not upstream's:
-# - Every node scraped, where upstream reads one sample, from `opensearch-nodes-default-0`
-#   (30-check-metrics.yaml:19-20).
+# Also checked:
+# - Every node scraped, not one sample from one node.
 # - The cluster's status and the count of documents the case wrote, a value only the live index
 #   statistics have, where the nodes' count is the same in every cluster of three.
 # - The anonymous user's refusal of a search, so the metrics are shown to come through the

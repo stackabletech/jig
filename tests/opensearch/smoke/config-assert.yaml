@@ -1,6 +1,5 @@
 # What opensearch.yaml declares and no request to OpenSearch can see: each rolegroup's data volume
 # capacity, which rolegroup the discovery Listener exposes, and the ListenerClass of each Listener.
-# Upstream's object snapshot (10-assert.yaml.j2) pinned these among everything else.
 #
 # The data volumes carry the StatefulSet's selector labels only, so they are named; the listener
 # volumes carry the operator's labels too.

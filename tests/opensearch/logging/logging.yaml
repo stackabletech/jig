@@ -1,21 +1,20 @@
-# Ported from opensearch-operator tests/templates/kuttl/logging: the log output of OpenSearch, its
-# containerdebug process and its Vector agent reaches a Vector aggregator in the expected shape, for
-# automatic and custom log configuration, and the log file rolls over.
+# The log output of OpenSearch, its containerdebug process and its Vector agent reaches a Vector
+# aggregator in the expected shape, for automatic and custom log configuration, and the log file
+# rolls over.
 #
 # **Needs opensearch-operator 26.11.0 or newer**: the agent config is Vector 0.58's, and the
 # `containerdebug` logs are collected (#205).
 #
-# Where upstream passes with the product broken:
-# - its filters for the `opensearch` container (10_opensearch-vector-aggregator-values.yaml.j2:34,
-#   :55) do not name the file, so any event the agent labels with that container counts. Here they
-#   require `opensearch_server.json`.
-# - both rolegroups write INFO, so an operator ignoring `custom.configMap` or the automatic log
-#   levels passes. Here the custom ConfigMap sets one logger to DEBUG and the automatic config's
-#   TRACE has to arrive; each has its own counter.
-# - the rollover check skips silently when the agent has no `files_opensearch_server` source
-#   (30-test-opensearch.yaml:109). Here that source has to exist.
+# What would pass with the product broken, and what this case does instead:
+# - A filter for the `opensearch` container that does not name the file counts any event the agent
+#   labels with that container. The filters require `opensearch_server.json`.
+# - Rolegroups that both write INFO pass with an operator ignoring `custom.configMap` or the
+#   automatic log levels. The custom ConfigMap sets one logger to DEBUG and the automatic config's
+#   TRACE has to arrive, and each has its own counter.
+# - A rollover check that skips when the agent has no `files_opensearch_server` source passes
+#   without one. That source has to exist.
 #
-# Dropped: upstream's forwarding to `VECTOR_AGGREGATOR` and its RBAC for the Job.
+# The aggregator does not forward to a `VECTOR_AGGREGATOR`.
 #
 # opensearch_version: the whole case runs on it. Nothing reads it back.
 dimensions:

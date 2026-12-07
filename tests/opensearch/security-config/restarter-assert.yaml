@@ -1,7 +1,7 @@
 # The restarter is told to ignore every source of the security settings, the Secret and the
 # ConfigMap the case gives as well as the operator's own. pods-kept-assert.yaml shows it for a change
-# of the operator's ConfigMap; for the other two, which the case does not change, this is the
-# evidence, as upstream asserts it (11-assert.yaml:16-31).
+# of the operator's ConfigMap. For the other two, which the case does not change, this is the
+# evidence.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

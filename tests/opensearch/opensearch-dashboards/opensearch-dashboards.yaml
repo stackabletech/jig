@@ -1,6 +1,6 @@
-# Ported from opensearch-operator tests/templates/kuttl/opensearch-dashboards: OpenSearch Dashboards,
-# from the upstream Helm chart with the Stackable image, connects to the cluster through the
-# discovery ConfigMap and works for a user logged in through the security plugin.
+# OpenSearch Dashboards, from the upstream Helm chart with the Stackable image, connects to the
+# cluster through the discovery ConfigMap and works for a user logged in through the security
+# plugin.
 #
 # **Needs opensearch-operator 26.3.0 or newer** by its changelog, for the discovery ConfigMap's
 # `OPENSEARCH_HOSTS`. Run on 26.11.0 only. The image tag takes `consts.release`.
@@ -9,18 +9,16 @@
 # installed through OpenSearch Dashboards is found by a search in OpenSearch, and a wrong password
 # and a request without a session are refused.
 #
-# Not upstream's:
-# - The search in OpenSearch for a sample document. Upstream stops at the index patterns
-#   OpenSearch Dashboards saved.
-# - The refusals. Upstream logs in once and refuses nothing. The security plugin answers 401 to
-#   every failed login, also when OpenSearch does not answer, so the refused login has to name
-#   OpenSearch's refusal as its cause.
-# - The index patterns are compared as a set. Upstream takes them by position
-#   (30-test-opensearch-dashboards.yaml:151, :156), in an order the API does not promise.
-# - `helm --wait` is an assertion on the Deployment.
+# Also checked:
+# - The search in OpenSearch for a sample document, not only the index patterns OpenSearch
+#   Dashboards saved.
+# - The refusals. The security plugin answers 401 to every failed login, also when OpenSearch does
+#   not answer, so the refused login has to name OpenSearch's refusal as its cause.
+# - The index patterns are compared as a set, since the API does not promise an order.
+# - The Deployment's rollout is an assertion.
 #
-# Dropped: upstream's TrustStore, whose CA the `checks` pod mounts from the SecretClass instead, its
-# RBAC for the Job, and the `VECTOR_AGGREGATOR` branches.
+# The `checks` pod mounts the CA from the SecretClass, so there is no TrustStore. The Vector agent
+# is off.
 #
 # What tells each dimension's values apart:
 # - opensearch_version: the chart version, the image, and the version prefix of every plugin's
@@ -57,7 +55,7 @@ tasks:
       - manifests: credentials.yaml
       - manifests: opensearch.yaml
 
-  # The chart version is the OpenSearch version, as upstream pins it.
+  # The chart version is the OpenSearch version.
   - id: install-dashboards
     needs: [install-opensearch]
     timeout: 10m

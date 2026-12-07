@@ -13,7 +13,7 @@ spec:
   format: tls-pem
   targetKind: ConfigMap
 ---
-# The rolegroups are upstream's.
+# Three cluster managers and two data nodes.
 apiVersion: opensearch.stackable.tech/v1alpha1
 kind: OpenSearchCluster
 metadata:

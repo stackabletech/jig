@@ -1,5 +1,5 @@
-# Ported from opensearch-operator tests/templates/kuttl/external-access: each rolegroup, and the
-# discovery service, is exposed through the ListenerClass it is configured with.
+# Each rolegroup, and the discovery service, is exposed through the ListenerClass it is configured
+# with.
 #
 # **Needs opensearch-operator 26.3.0 or newer** by its changelog, for
 # `discoveryServiceListenerClass` (#94). Run on 26.11.0 only.
@@ -9,15 +9,13 @@
 # A request through a rolegroup's Listener reaches that rolegroup's node, and one through the
 # discovery ConfigMap reaches a cluster of all three.
 #
-# Not upstream's:
-# - Every request. Upstream stops at the Services' types (20-assert.yaml:36-62), so a cluster whose
-#   Listeners route nowhere, or to the wrong rolegroup, or whose certificate does not hold the
-#   published address, passes.
-# - Each Listener's class, and an annotation on each class, asserted on its Service. Two of
-#   upstream's classes are NodePorts, as is the stock `external-unstable`, so a rolegroup falling
-#   back to its role's class or to a stock one passed.
-# - The internal user `admin`. Upstream configures no security settings, which leaves a cluster
-#   nobody can log in to.
+# Also checked:
+# - Every request. The Services' types alone pass with a cluster whose Listeners route nowhere, or
+#   to the wrong rolegroup, or whose certificate does not hold the published address.
+# - Each Listener's class, and an annotation on each class, asserted on its Service. Two of the
+#   classes are NodePorts, as is the stock `external-unstable`, so the Service type alone passes
+#   with a rolegroup falling back to its role's class or to a stock one.
+# - The internal user `admin`. Without security settings, nobody can log in to the cluster.
 #
 # Requests come from the `checks` pod, so the published address is reached from inside the
 # cluster. It is the node's IP and port a client outside would use; whether the network between such

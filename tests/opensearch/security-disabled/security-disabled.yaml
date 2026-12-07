@@ -1,5 +1,4 @@
-# Ported from opensearch-operator tests/templates/kuttl/security-disabled: three nodes with the
-# security plugin switched off.
+# Three nodes with the security plugin switched off.
 #
 # **Needs opensearch-operator 26.3.0 or newer** by its changelog, for the discovery ConfigMap (#94).
 # Run on 26.11.0 only.
@@ -9,18 +8,15 @@
 # looked at, and the security plugin serves no REST API, because it is off rather than letting
 # everyone in.
 #
-# Not upstream's:
-# - Everything that tells "off" from "open". Upstream's Job creates an index, writes a document and
-#   deletes the index without credentials (20-test-opensearch.yaml:83-99), which passes just as well
-#   with the security plugin on, anonymous access enabled and mapped to `all_access`. The wrong
-#   password, which anonymous access would still refuse, and the security plugin's REST API, which
-#   is there whenever the plugin runs, tell them apart.
-# - The documents searched for, where upstream prints the indexing response and asserts nothing
-#   about it.
+# Also checked:
+# - Everything that tells "off" from "open". Creating an index, writing a document and deleting the
+#   index without credentials pass just as well with the security plugin on, anonymous access
+#   enabled and mapped to `all_access`. The wrong password, which anonymous access would still
+#   refuse, and the security plugin's REST API, which is there whenever the plugin runs, tell them
+#   apart.
+# - The documents searched for, not only the indexing response.
 #
-# Dropped:
-# - Upstream's TrustStore, whose CA nothing verifies over plain HTTP, its RBAC for the Job, and the
-#   `VECTOR_AGGREGATOR` branches.
+# There is no TrustStore, since nothing verifies a CA over plain HTTP. The Vector agent is off.
 #
 # opensearch_version: the whole case runs on it. Nothing reads it back.
 dimensions:

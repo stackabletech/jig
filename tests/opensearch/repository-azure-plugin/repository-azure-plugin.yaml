@@ -1,7 +1,6 @@
-# Ported from opensearch-operator tests/templates/kuttl/repository-azure-plugin: remote-backed
-# storage in Azure Blob Storage through the repository-azure plugin, with the account key in the
-# keystore. Azure is Azurite, Microsoft's emulator, so the case needs no Azure account and no
-# credentials.
+# Remote-backed storage in Azure Blob Storage through the repository-azure plugin, with the account
+# key in the keystore. Azure is Azurite, Microsoft's emulator, so the case needs no Azure account
+# and no credentials.
 #
 # **Needs opensearch-operator 26.3.0 or newer** by its changelog, for the keystore (#76) and the
 # security settings (#117). Run on 26.11.0 only.
@@ -10,20 +9,16 @@
 # of an index written to the cluster are in the container, under that index's UUID, for every
 # primary shard holding documents.
 #
-# Also checked: the container listed. Upstream asserts that OpenSearch's own upload statistics grew
-# (30-test-opensearch.yaml:126-144), which is the cluster's word for it and true of any remote-store
-# repository; Azurite is never asked.
+# Also checked: the container listed in Azurite. OpenSearch's own upload statistics are the
+# cluster's word for it and true of any remote-store repository.
 #
-# Dropped:
-# - The Azure CLI Job creating the container, and its 1 GB image. azure_check.py signs the two
-#   requests the case needs with the account key itself.
-# - Security settings from a Secret and a ConfigMap, and anonymous access with no role, which the
-#   case never uses; the settings are inline, as in `smoke`. The security-config case covers the
+# How:
+# - azure_check.py creates the container and signs the two requests the case needs with the account
+#   key itself, so no Azure CLI is needed.
+# - The security settings are inline, as in `smoke`. The security-config case covers the other
 #   sources.
-# - The `NAMESPACE` and `AZURITE_ACCOUNT_NAME` variables upstream gives the container for OpenSearch
-#   to substitute into `endpoint_suffix`; the case templates both in.
-# - The CPU minimum of 500m on both rolegroups, the ServiceAccount the pods ran under, the
-#   `opensearch-credentials` Secret only the Job read, and the `VECTOR_AGGREGATOR` branches.
+# - The case templates the namespace and the Azurite account name into `endpoint_suffix`.
+# - The Vector agent is off.
 #
 # opensearch_version: the whole case runs on it. Nothing reads it back.
 dimensions:
@@ -47,7 +42,7 @@ tasks:
     steps:
       - manifests: ../checks.yaml
 
-  # Before the nodes that write to it, as upstream.
+  # Before the nodes that write to it.
   - id: create-container
     needs: [install-azurite, checks]
     timeout: 2m

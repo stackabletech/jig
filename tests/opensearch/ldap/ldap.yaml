@@ -1,5 +1,5 @@
-# Ported from opensearch-operator tests/templates/kuttl/ldap: the security plugin authenticates
-# users against an LDAP directory over LDAPS, and takes their roles from the directory's groups.
+# The security plugin authenticates users against an LDAP directory over LDAPS, and takes their
+# roles from the directory's groups.
 #
 # **Needs opensearch-operator 26.3.0 or newer** by its changelog, which added the security settings
 # (#117). Run on 26.11.0 only.
@@ -8,23 +8,19 @@
 # and delete it, and is refused a search `test-role` does not allow and a wrong password. A
 # directory user in no group gets in with no role, and may not create an index.
 #
-# Not upstream's:
-# - Every refusal. Upstream's Job creates an index, writes a document and deletes the index as the
-#   directory user (30-test-opensearch.yaml:84-110) and nothing else, so it passes with a directory
-#   that accepts any password, and with a role mapping that hands every authenticated user
-#   `test-role`.
+# Also checked:
+# - Every refusal. Creating an index, writing a document and deleting the index as the directory
+#   user alone pass with a directory that accepts any password, and with a role mapping that hands
+#   every authenticated user `test-role`.
 # - `outsider`, and the roles read back from `authinfo`.
-# - The document read back by `admin`, which shows the write landed.
+# - The document read back by `admin`, which shows the write arrived.
 # - The directory checked before OpenSearch depends on it: both users bind over LDAPS with the CA
 #   OpenSearch uses, and only `integrationtest` is in `testgroup`.
-# - The directory is seeded from an LDIF with an explicit `groupOfNames`, where upstream relies on
-#   the image's `LDAP_USERS` and `LDAP_GROUP`, and on bitnamilegacy/openldap 2.5 as in the other
-#   suites, where upstream takes 2.6.
-# - `envsubst` for the namespace in the security settings is a template here.
+# - The directory is seeded from an LDIF with an explicit `groupOfNames`, on
+#   bitnamilegacy/openldap 2.5 as in the other suites.
 #
-# Dropped: upstream's `kibanaserver` user and its role mapping, which only a Dashboards connection
-# would use and nothing in the case makes; the DEBUG log levels, which nothing reads; the
-# `VECTOR_AGGREGATOR` branches.
+# There is no `kibanaserver` user, which only a Dashboards connection would use, no DEBUG log level,
+# which nothing would read, and no Vector agent.
 #
 # opensearch_version: the whole case runs on it. Nothing reads it back.
 dimensions:
@@ -148,7 +144,7 @@ tasks:
             status: 403
             body: {$jig/contains: "no permissions for [indices:admin/create]"}
 
-  # Last, because the refusals need the index. `test-role` may delete it, as upstream's Job does.
+  # Last, because the refusals need the index. `test-role` may delete it.
   - id: delete-index
     needs: [check-refusals]
     timeout: 1m

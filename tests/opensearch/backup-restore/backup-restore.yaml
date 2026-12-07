@@ -1,6 +1,5 @@
-# Ported from opensearch-operator tests/templates/kuttl/backup-restore: an index snapshotted to S3
-# and the security index backed up with securityadmin.sh, the cluster deleted, and both restored into
-# a new one.
+# An index snapshotted to S3 and the security index backed up with securityadmin.sh, the cluster
+# deleted, and both restored into a new one.
 #
 # **Needs opensearch-operator 26.3.0 or newer** by its changelog, for the keystore (#76) and the
 # security settings (#117). Run on 26.11.0 only.
@@ -9,28 +8,23 @@
 # and without `testuser`, and after the restore `testuser`, who existed only in the security index,
 # logs in and finds the documents written before the deletion.
 #
-# Not upstream's:
+# Also checked:
 # - The new cluster checked empty before the restore: no index, and `testuser` refused.
 # - The snapshot taken with `wait_for_completion` and asserted `SUCCESS` before the cluster is
-#   deleted. Upstream starts it and moves on (30-create-snapshot.yaml:107-112), so the cluster can
-#   be deleted while the snapshot runs.
-# - A search and the bulk update read back, where upstream fetches one document by id
-#   (70-test-opensearch-2.yaml:84-91).
-# - The same cluster name for both clusters, with the first one's data volume deleted, where
-#   upstream names them `opensearch-1` and `opensearch-2` and leaves the first volume behind.
+#   deleted, so the cluster is never deleted while the snapshot runs.
+# - A search and the bulk update read back, not only one document fetched by id.
+# - The same cluster name for both clusters, with the first one's data volume deleted, so nothing
+#   of the first cluster can serve the second.
 #
-# Changed:
+# How:
 # - The security index backup stays in the emptyDir of a `security-admin` pod that outlives both
-#   clusters, instead of going to a second bucket through `mc` Jobs.
+#   clusters.
 # - One self-signed admin certificate for both clusters, made with openssl in the `checks` pod and
-#   written as a Secret from where jig runs, where upstream makes one per cluster in a Job with RBAC
-#   to create Secrets.
-# - MinIO's root user is OpenSearch's S3 user, where upstream provisions a service account for it.
-# - The restore names `movies`, where upstream restores everything but three system indices.
-#
-# Dropped: upstream's TrustStore, whose CA the `checks` and `security-admin` pods mount from the
-# SecretClass instead, its RBAC and the `VECTOR_AGGREGATOR` branches. `s3-use-tls` has one value
-# upstream, so MinIO speaks TLS unconditionally.
+#   written as a Secret from where jig runs, so no Job needs RBAC to create Secrets.
+# - MinIO's root user is OpenSearch's S3 user.
+# - The restore names `movies`.
+# - The `checks` and `security-admin` pods mount the CA from the SecretClass, so there is no
+#   TrustStore. The Vector agent is off. MinIO always speaks TLS.
 #
 # opensearch_version: the whole case runs on it. Nothing reads it back.
 dimensions:
