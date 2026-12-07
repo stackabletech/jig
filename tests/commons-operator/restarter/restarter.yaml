@@ -2,11 +2,10 @@
 # and a change to one excluded from the restarter, by its own label or by the StatefulSet's
 # annotation, does not.
 #
-# Needs commons-operator 26.11.0 or later. The Secret's 100-character name is the regression check
-# for commons-operator#443: before it, the restarter's mutating webhook built an annotation key
-# longer than Kubernetes allows and the API server rejected the StatefulSet. The exclusions need
-# 26.7.0. Against an older operator, run the rest of the case with a short name:
-#   jig run --case restarter --set secret_name=secret-not-ignored
+# Needs a commons-operator with stackabletech/commons-operator#481, whose pod annotations hold a
+# content digest of each ConfigMap and Secret. The Secret's 100-character name is the regression
+# check for commons-operator#443: before it, the restarter's mutating webhook built an annotation
+# key longer than Kubernetes allows and the API server rejected the StatefulSet.
 #
 # The pods run the testing-tools image the other suites already pull.
 #
@@ -69,21 +68,28 @@ tasks:
 
   # The ConfigMap and the Secret change one at a time. Changed together, the restart the ConfigMap
   # sets off would show the new Secret too, and a restarter that ignored Secrets would pass.
+  # The generation is read before the change, so the rollout asserted after it is one the change
+  # set off.
   - id: change-configmap
     needs: [change-ignored]
-    timeout: 1m
+    timeout: 3m
+    vars:
+      generation: {apiVersion: apps/v1, kind: StatefulSet, name: test, field: metadata.generation}
     steps:
       - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: configmap-not-ignored}, data: {revision: "2"}}
+      # A `check:` because `jig lint` refuses `$jig/gt` with a `vars:` value, although the run
+      # accepts it.
+      - check: test "$(kubectl -n {{ namespace }} get statefulset test -o jsonpath='{.metadata.generation}')" -gt {{ vars.generation }}
+      - manifests: restarted-assert.yaml
 
   # A restart reads every mount afresh, so the excluded objects' `subPath` mounts catch up as well.
   - id: configmap-restarted
     needs: [change-configmap]
     timeout: 3m
     vars:
-      configmap_uid: {apiVersion: v1, kind: ConfigMap, name: configmap-not-ignored, field: metadata.uid}
-      configmap_version: {apiVersion: v1, kind: ConfigMap, name: configmap-not-ignored, field: metadata.resourceVersion}
+      digest: {apiVersion: apps/v1, kind: StatefulSet, name: test, field: 'spec.template.metadata.annotations."configmap.restarter.stackable.tech/configmap-not-ignored"'}
     steps:
-      - manifests: restarted-assert.yaml
+      - manifests: digest-assert.yaml
       - check:
           program: revisions.sh
           pod: test-0

@@ -1,17 +1,5 @@
-# The running test-0 was created from a template that records configmap-not-ignored as it is now,
-# so it is a pod the restarter's rollout created after the change.
-apiVersion: v1
-kind: Pod
-metadata:
-  name: test-0
-  annotations:
-    configmap.restarter.stackable.tech/configmap-not-ignored: "{{ vars.configmap_uid }}/{{ vars.configmap_version }}"
-  labels:
-    jig.stackable.tech/assertion: match
-status:
-  conditions[type=Ready]:
-    status: "True"
----
+# With the generation check before it: the restarter changed the template after
+# configmap-not-ignored's content changed, and the rollout of that template finished.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -21,4 +9,5 @@ metadata:
 status:
   observedGeneration: {$jig/sameAs: metadata.generation}
   readyReplicas: {$jig/sameAs: spec.replicas}
+  updatedReplicas: {$jig/sameAs: spec.replicas}
   currentRevision: {$jig/sameAs: status.updateRevision}
