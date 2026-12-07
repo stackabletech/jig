@@ -1,11 +1,10 @@
-# Ported from secret-operator tests/templates/kuttl/tls-truststore: TrustStores writing the CA of an
-# autoTls class as PEM and as PKCS#12, and the trust ConfigMap of a k8sSearch class, into a
-# ConfigMap or a Secret.
+# TrustStores writing the CA of an autoTls class as PEM and as PKCS#12, and the trust ConfigMap of a
+# k8sSearch class, into a ConfigMap or a Secret.
 #
-# Not upstream's:
+# How it checks:
 # - The PEM and PKCS#12 truststores have to hold the class's CA, compared by fingerprint with the CA
-#   Secret, and nothing else. Upstream only parses them, with `openssl` on the machine running the
-#   test, so any certificate passes, and a PKCS#12 with no certificate at all does too.
+#   Secret, and nothing else. Parsing them alone passes any certificate, and a PKCS#12 with no
+#   certificate at all.
 # - The checks run in a pod that mounts the written objects, as a consumer would, so the host needs
 #   no `openssl`.
 # - Every map is exact, so an entry written twice, in `data` and in `binaryData`, fails.

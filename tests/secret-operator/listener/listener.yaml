@@ -1,12 +1,12 @@
-# Ported from secret-operator tests/templates/kuttl/listener: nginx with a NodePort listener volume
-# and a certificate scoped to it, reached at the address the Listener reports.
+# nginx with a NodePort listener volume and a certificate scoped to it, reached at the address the
+# Listener reports.
 #
-# Not upstream's:
+# How it checks:
 # - curl runs with `--fail` and has to read back, from the listener volume nginx serves, the address
-#   it connected to. Upstream's curl fetches `/` and exits 0 on any HTTP status.
+#   it connected to. A curl of `/` alone exits 0 on any HTTP status.
 # - The address and port are read from the Listener by jig and passed to the client, so the client
 #   needs no Role to read Listeners and no `kubectl`.
-# - nginx is pinned. Upstream runs `nginx:latest`.
+# - nginx is pinned to a tag.
 consts:
   nginx_version: "1.30.6"
 

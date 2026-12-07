@@ -1,5 +1,3 @@
-# Level with stackabletech/secret-operator `tests/` at commit 76f0056811 (2026-11-24).
-#
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.rsa_key_length`).
 #
 # The cluster needs commons-, secret- and listener-operator, as for every suite, and

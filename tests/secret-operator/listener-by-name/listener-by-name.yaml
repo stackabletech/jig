@@ -1,11 +1,10 @@
 # Covers: stackabletech/secret-operator#497
 #
-# No upstream counterpart. A listener volume can name a Listener that already exists instead of a
-# ListenerClass, and a secret volume scoped to that listener volume has to be issued for the
-# addresses its PodListeners record. secret-operator also gets the Listener itself, for its
-# `className`, so without the RBAC to get Listeners the secret volume fails to provision with
-# `ProvisioningFailed` and the pod is never scheduled. The upstream `listener` case and its port here
-# only name a ListenerClass, and pass without that permission.
+# A listener volume can name a Listener that already exists instead of a ListenerClass, and a
+# secret volume scoped to that listener volume has to be issued for the addresses its PodListeners
+# record. secret-operator also gets the Listener itself, for its `className`, so without the RBAC to
+# get Listeners the secret volume fails to provision with `ProvisioningFailed` and the pod is never
+# scheduled. The `listener` case only names a ListenerClass, and passes without that permission.
 #
 # What jig lacks for this case: nothing.
 tasks:

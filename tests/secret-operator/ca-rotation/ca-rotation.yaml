@@ -1,7 +1,7 @@
 # Covers: stackabletech/secret-operator#363
 #
-# No upstream counterpart. A generated CA is rotated once less than half of its active lifetime
-# remains, and from then on every volume of the class carries two CAs until the old one retires.
+# A generated CA is rotated once less than half of its active lifetime remains, and from then on
+# every volume of the class carries two CAs until the old one retires.
 # Several products could not read a PKCS#12 store holding more than one CA, which is why
 # stackabletech/secret-operator#363 once switched rotation off. This case pins the state those
 # products have to cope with: both CAs in the PEM bundle and in `truststore.p12`, a `keystore.p12`

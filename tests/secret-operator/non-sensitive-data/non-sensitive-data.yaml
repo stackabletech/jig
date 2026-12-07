@@ -1,15 +1,15 @@
-# Ported from secret-operator tests/templates/kuttl/non-sensitive-data: a Secret found by a k8sSearch
-# SecretClass, mounted in PEM and in PKCS#12 by volumes asking for the public parts only.
+# A Secret found by a k8sSearch SecretClass, mounted in PEM and in PKCS#12 by volumes asking for the
+# public parts only.
 #
 # Fails against secret-operator 26.11.0, which writes `tls.crt` and `tls.key` into the PEM volume
 # and `keystore.p12` into the PKCS#12 one.
 #
-# Not upstream's:
-# - The Secret holds a certificate and its private key besides the CA. Upstream's holds the CA only,
-#   so a volume that ignored `provision-parts: public` would pass.
-# - The CA is valid until 2126. Upstream's embedded certificate expires on 2027-02-11.
+# How it checks:
+# - The Secret holds a certificate and its private key besides the CA, so a volume that ignored
+#   `provision-parts: public` would hold files it must not.
+# - The CA is valid until 2126.
 # - Each volume has to hold the one file its format names, and that file has to hold the CA from
-#   the Secret. Upstream counts one file per directory, which an empty or wrong file passes.
+#   the Secret. Counting one file per directory would pass an empty or wrong file.
 tasks:
   - id: setup
     timeout: 1m

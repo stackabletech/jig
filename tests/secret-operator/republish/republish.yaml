@@ -1,4 +1,4 @@
-# No upstream counterpart. The kubelet publishes a CSI volume again when it restarts, and on every
+# The kubelet publishes a CSI volume again when it restarts, and on every
 # pod sync when the driver sets `requiresRepublish`. A republish has to reuse the volume's mount, and
 # the files it rewrites have to come out whole (stackabletech/secret-operator#770). A tmpfs mounted
 # again on top is invisible to the pod, and each NodeUnpublishVolume removes one layer, so the pod's
