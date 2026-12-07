@@ -5,7 +5,7 @@
 # warehouse and one in the `hive` bucket, and reads them back; the metastore makes the bucket's table
 # directory in MinIO.
 #
-# Needs Hive 4.2.1, which SDP 26.11 is the first release to ship.
+# The 4.2.1 combination needs SDP 26.11 or later, the first release to ship Hive 4.2.1.
 #
 # Also checked:
 # - The table directory is looked for in MinIO itself, not only in the metastore's answer.
