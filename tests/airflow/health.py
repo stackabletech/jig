@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-# One attempt per call; the step retries it.
+# One attempt per call. The step retries it.
 #
 # Usage: health.py [--component NAME]... [--heartbeat-after TIME]
 #
