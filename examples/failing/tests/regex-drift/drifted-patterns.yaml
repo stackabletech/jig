@@ -17,9 +17,8 @@ data:
 #      the diff has to show the pattern beside the value or there is nothing to debug.
 #   2. `mode`: the trap. `leader` *appears nowhere* here, but even against a value like
 #      `standalone-leader` it would still fail, because the match is whole rather than a search.
-#      Upstream's ZooKeeper health check has exactly this bug in Python: it asserts the string
-#      `quorum_size` is present in the metrics body and never reads the value, so three servers
-#      that never formed a quorum pass it.
+#      A health check that searches the metrics body for the string `quorum_size` and never reads
+#      the value has the same flaw: three servers that never formed a quorum pass it.
 #   3. `version`: the same trap in the form people actually write it. `3\.9\.[0-9]+` matches the
 #      first five characters of `3.9.4-stackable0.0.0-dev` and nothing else, so a searching regex
 #      would pass and assert almost nothing. Add `.*` to the end and it passes honestly.
