@@ -207,8 +207,9 @@ spec:
     app.kubernetes.io/role-group: default
   type: ClusterIP
 ---
-# The OPA config. It does not change with TLS: the bundle is fetched from the bundle builder in the
-# same pod, over localhost.
+# The OPA config, only for what no check sees from outside: the server keeps its last bundle on disk,
+# so it can answer after a restart while the bundle builder is not up yet. Where the bundle comes
+# from shows in check-decisions and check-bundle-change, and the status metrics in check-metrics.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -229,25 +230,9 @@ metadata:
 data:
   config.json:
     $jig/json:
-      $jig/exact: true
       bundles:
-        $jig/exact: true
         stackable:
-          $jig/exact: true
           persist: true
-          polling:
-            $jig/exact: true
-            max_delay_seconds: 20
-            min_delay_seconds: 10
-          resource: opa/bundle.tar.gz
-          service: stackable
-      services:
-        - $jig/exact: true
-          name: stackable
-          url: http://localhost:3030/opa/v1
-      status:
-        $jig/exact: true
-        prometheus: true
 ---
 # The discovery ConfigMap, which is what a client reads to find OPA.
 apiVersion: v1

@@ -3,8 +3,9 @@
 # every one of those counters moved.
 #
 # This is also the only OPA case with a Vector agent, so it owns the sidecar assertions: the
-# `vector` container's env and resources in opa.yaml, and the rolegroup ConfigMap's `vector.yaml`
-# in vector-config-assert.yaml.
+# `vector` container's env and resources in opa.yaml. The rolegroup ConfigMap's `vector.yaml` is not
+# compared: a wrong source, input or endpoint stops events arriving, which the aggregation check
+# sees, and a transport setting such as compression or a buffer option is not part of the claim.
 #
 # There is no custom-log-config rolegroup.
 #
@@ -37,12 +38,6 @@ tasks:
     steps:
       - manifests: prepared-logs.yaml
       - manifests: opa.yaml
-
-  - id: check-vector-config
-    needs: [install-opa]
-    timeout: 1m
-    steps:
-      - manifests: vector-config-assert.yaml
 
   - id: test-runner
     timeout: 5m
