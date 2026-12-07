@@ -1,5 +1,3 @@
-# Level with stackabletech/listener-operator `tests/` at commit cf065e7149 (2026-11-20).
-#
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.address_type`).
 #
 # The cluster needs commons-, secret- and listener-operator, as for every suite. `custom-lbclass`

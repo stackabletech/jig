@@ -1,24 +1,17 @@
-# Ported from listener-operator tests/templates/kuttl/smoke-nodeport: a two-pod StatefulSet, each
-# pod with a listener volume of a NodePort class, reached at the address its Listener reports.
+# A two-pod StatefulSet, each pod with a listener volume of a NodePort class, reached at the address
+# its Listener reports.
 #
-# Not upstream's:
-# - The pods are reached on every cluster. Upstream's Job sets its `command` only on OpenShift, and
-#   there only for IP and HostnameConservative, so everywhere else it runs the image's default
-#   `bash` with no input, exits 0 and passes without connecting to anything. Upstream left Hostname
-#   out on OpenShift because hostname resolution does not work on its OKD clusters, so the Hostname
-#   combination is expected to fail there.
-# - The address has to have the shape of its type, an IP or a hostname, on both pods. Upstream
-#   asserts the type the operator reports on pod 0 only, and never the address.
+# - The pods are reached on every cluster. The Hostname combination is expected to fail on
+#   OpenShift, because hostname resolution does not work on Stackable's OKD clusters.
+# - The address has to have the shape of its type, an IP or a hostname, on both pods.
 # - Each pod's listener volume, which is what a product reads its address from, has to record the
-#   address and port its Listener reports, and so does its PodListeners. Upstream reads the
-#   PodListeners and curls the address in it, which an empty volume passes.
-# - curl runs with `--fail` and has to fetch the pod's own name. Upstream greps the body for the
-#   name, without `--fail`.
+#   address and port its Listener reports, and so does its PodListeners. Curling the address in the
+#   PodListeners alone would pass with an empty volume.
+# - curl runs with `--fail` and has to fetch the pod's own name.
 # - The addresses are read from the Listeners and PodListeners by jig, so the client needs no Role
 #   and no `kubectl`.
-# - nginx-unprivileged is 1.30.6. Upstream pins 1.25.2.
 #
-# Not checked, here or upstream: that the address belongs to the pod's node. The Service's
+# Not checked: that the address belongs to the pod's node. The Service's
 # `externalTrafficPolicy` is `Cluster`, so every node answers on the port, and the node's addresses
 # are reachable only through the pod's `spec.nodeName`, which one `vars:` binding cannot follow
 # into another.
