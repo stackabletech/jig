@@ -41,7 +41,9 @@ def session(pod):
         timeout=30,
     )
     if response.status_code != 201:
-        sys.exit(f"[FAIL] no token from {pod}: HTTP {response.status_code}: {response.text.strip()[:200]}")
+        sys.exit(
+            f"[FAIL] no token from {pod}: HTTP {response.status_code}: {response.text.strip()[:200]}"
+        )
     s = requests.Session()
     s.verify = False
     s.headers["Authorization"] = f"Bearer {response.text}"
@@ -49,22 +51,34 @@ def session(pod):
 
 
 def call(s, method, pod, path, **kwargs):
-    response = s.request(method, f"{base_url(pod)}/nifi-api{path}", timeout=30, **kwargs)
+    response = s.request(
+        method, f"{base_url(pod)}/nifi-api{path}", timeout=30, **kwargs
+    )
     if not response.ok:
-        sys.exit(f"[FAIL] {method} {path} on {pod}: HTTP {response.status_code}: {response.text.strip()[:300]}")
+        sys.exit(
+            f"[FAIL] {method} {path} on {pod}: HTTP {response.status_code}: {response.text.strip()[:300]}"
+        )
     return response.json() if response.content else None
 
 
 def child_service(s, pod):
     """The child group's controller service on `pod`, or None."""
     root_id = call(s, "GET", pod, "/process-groups/root")["id"]
-    groups = call(s, "GET", pod, f"/process-groups/{root_id}/process-groups")["processGroups"]
+    groups = call(s, "GET", pod, f"/process-groups/{root_id}/process-groups")[
+        "processGroups"
+    ]
     if len(groups) != 1:
         sys.exit(f"[FAIL] {pod} has {len(groups)} child process groups, expected 1")
-    services = call(s, "GET", pod, f"/flow/process-groups/{groups[0]['id']}/controller-services")
+    services = call(
+        s, "GET", pod, f"/flow/process-groups/{groups[0]['id']}/controller-services"
+    )
     # The listing includes services inherited from ancestor groups, among them the root's service
     # with the same identifier; only the child group's own one counts.
-    own = [c for c in services["controllerServices"] if c["component"]["parentGroupId"] == groups[0]["id"]]
+    own = [
+        c
+        for c in services["controllerServices"]
+        if c["component"]["parentGroupId"] == groups[0]["id"]
+    ]
     return own[0] if own else None
 
 
@@ -92,10 +106,18 @@ def trigger():
     print(f"coordinator {coordinator_pod}, reconnecting {victim_pod}")
 
     s = session(coordinator_pod)
-    call(s, "PUT", coordinator_pod, f"/controller/cluster/nodes/{victim['nodeId']}",
-         json={"node": {"nodeId": victim["nodeId"], "status": "DISCONNECTING"}})
-    wait_for(f"{victim_pod} DISCONNECTED",
-             lambda: node_status(s, coordinator_pod, victim["nodeId"]) == "DISCONNECTED", 60)
+    call(
+        s,
+        "PUT",
+        coordinator_pod,
+        f"/controller/cluster/nodes/{victim['nodeId']}",
+        json={"node": {"nodeId": victim["nodeId"], "status": "DISCONNECTING"}},
+    )
+    wait_for(
+        f"{victim_pod} DISCONNECTED",
+        lambda: node_status(s, coordinator_pod, victim["nodeId"]) == "DISCONNECTED",
+        60,
+    )
     print(f"{victim_pod} disconnected")
 
     v = session(victim_pod)
@@ -103,20 +125,49 @@ def trigger():
     if service is None:
         sys.exit(f"[FAIL] {victim_pod} has no child group controller service to delete")
     service_path = f"/controller-services/{service['id']}"
-    call(v, "PUT", victim_pod, f"{service_path}/run-status",
-         json={"revision": service["revision"], "state": "DISABLED", "disconnectedNodeAcknowledged": True})
-    wait_for(f"{victim_pod}'s child group controller service DISABLED",
-             lambda: call(v, "GET", victim_pod, service_path)["component"]["state"] == "DISABLED", 30)
+    call(
+        v,
+        "PUT",
+        victim_pod,
+        f"{service_path}/run-status",
+        json={
+            "revision": service["revision"],
+            "state": "DISABLED",
+            "disconnectedNodeAcknowledged": True,
+        },
+    )
+    wait_for(
+        f"{victim_pod}'s child group controller service DISABLED",
+        lambda: (
+            call(v, "GET", victim_pod, service_path)["component"]["state"] == "DISABLED"
+        ),
+        30,
+    )
     revision = call(v, "GET", victim_pod, service_path)["revision"]
-    call(v, "DELETE", victim_pod, service_path,
-         params={"version": revision["version"], "clientId": revision.get("clientId", ""),
-                 "disconnectedNodeAcknowledged": "true"})
+    call(
+        v,
+        "DELETE",
+        victim_pod,
+        service_path,
+        params={
+            "version": revision["version"],
+            "clientId": revision.get("clientId", ""),
+            "disconnectedNodeAcknowledged": "true",
+        },
+    )
     if child_service(v, victim_pod) is not None:
-        sys.exit(f"[FAIL] {victim_pod} still has the child group controller service after deleting it")
+        sys.exit(
+            f"[FAIL] {victim_pod} still has the child group controller service after deleting it"
+        )
     print(f"{victim_pod}: child group controller service deleted")
 
-    call(s, "PUT", coordinator_pod, f"/controller/cluster/nodes/{victim['nodeId']}",
-         json={"node": {"nodeId": victim["nodeId"], "status": "CONNECTING"}})
+    call(
+        s,
+        "PUT",
+        coordinator_pod,
+        f"/controller/cluster/nodes/{victim['nodeId']}",
+        json={"node": {"nodeId": victim["nodeId"], "status": "CONNECTING"}},
+    )
     print(f"{victim_pod}: reconnect requested")
 
 
@@ -128,8 +179,10 @@ def synced():
         component = service["component"]
         expiration = component["properties"].get("Request Expiration")
         if component["state"] != "ENABLED" or expiration != CHILD_REQUEST_EXPIRATION:
-            sys.exit(f"[FAIL] {pod}'s child group controller service is {component['state']} with "
-                     f"Request Expiration {expiration!r}, expected ENABLED with {CHILD_REQUEST_EXPIRATION!r}")
+            sys.exit(
+                f"[FAIL] {pod}'s child group controller service is {component['state']} with "
+                f"Request Expiration {expiration!r}, expected ENABLED with {CHILD_REQUEST_EXPIRATION!r}"
+            )
     print(f"[OK] {len(NODES)} nodes hold the child group controller service, ENABLED")
 
 

@@ -34,18 +34,27 @@ service_url = f"http://test-hbase-{role}-default-headless:{port}"
 # stack, since the flame graph's HTML differs between the async-profiler versions the HBase
 # versions bundle.
 started = requests.get(
-    f"{service_url}/prof?event=wall&output=collapsed&duration={DURATION_IN_SEC}", timeout=30
+    f"{service_url}/prof?event=wall&output=collapsed&duration={DURATION_IN_SEC}",
+    timeout=30,
 )
 if started.status_code != 202:
-    fail(f"{started.url}: {started.status_code}, expected 202 with the profile started\n{started.text}")
+    fail(
+        f"{started.url}: {started.status_code}, expected 202 with the profile started\n{started.text}"
+    )
 
 refresh = started.headers.get("Refresh", "")
-match = re.fullmatch(r"(\d+);(/prof-output-hbase/async-prof-pid-\d+-wall-\d+\.collapsed)", refresh)
+match = re.fullmatch(
+    r"(\d+);(/prof-output-hbase/async-prof-pid-\d+-wall-\d+\.collapsed)", refresh
+)
 if not match:
-    fail(f"{started.url}: Refresh header '{refresh}', expected '<seconds>;/prof-output-hbase/async-prof-pid-<pid>-wall-<n>.collapsed'")
+    fail(
+        f"{started.url}: Refresh header '{refresh}', expected '<seconds>;/prof-output-hbase/async-prof-pid-<pid>-wall-<n>.collapsed'"
+    )
 # The servlet's Refresh is the duration it profiles for, so this is the `duration` parameter taken.
 if int(match.group(1)) != DURATION_IN_SEC:
-    fail(f"{started.url}: Refresh header '{refresh}', expected the {DURATION_IN_SEC}s asked for")
+    fail(
+        f"{started.url}: Refresh header '{refresh}', expected the {DURATION_IN_SEC}s asked for"
+    )
 time.sleep(int(match.group(1)))
 
 # ProfileOutputServlet answers 200 with a Refresh header until the file is there, and for a file
@@ -59,11 +68,15 @@ while True:
     if "Refresh" not in output.headers:
         break
     if time.monotonic() > deadline:
-        fail(f"{output_url}: no profile {OUTPUT_DEADLINE_IN_SEC}s after the profile's end: {output.text[:500]}")
+        fail(
+            f"{output_url}: no profile {OUTPUT_DEADLINE_IN_SEC}s after the profile's end: {output.text[:500]}"
+        )
     time.sleep(2)
 
 stacks = [line for line in output.text.splitlines() if re.fullmatch(r"\S.* \d+", line)]
 own = [stack for stack in stacks if PACKAGES[role] in stack]
 if not own:
-    fail(f"{output_url}: {len(stacks)} sampled stacks, none through {PACKAGES[role]}:\n{output.text[:1000]}")
+    fail(
+        f"{output_url}: {len(stacks)} sampled stacks, none through {PACKAGES[role]}:\n{output.text[:1000]}"
+    )
 print(f"{role}: {len(stacks)} sampled stacks, {len(own)} through {PACKAGES[role]}")

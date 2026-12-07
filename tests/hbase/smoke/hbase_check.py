@@ -51,7 +51,9 @@ def check_cluster(namespace: str, version: str) -> None:
         response.raise_for_status()
         masters[url] = response.json()["beans"][0]["tag.isActiveMaster"]
     if sorted(masters.values()) != ["false", "true"]:
-        sys.exit(f"expected one active and one backup master, got isActiveMaster {masters}")
+        sys.exit(
+            f"expected one active and one backup master, got isActiveMaster {masters}"
+        )
 
     response = requests.get(f"{rest}/status/cluster", headers=JSON, timeout=10)
     response.raise_for_status()
@@ -59,7 +61,9 @@ def check_cluster(namespace: str, version: str) -> None:
     live = sorted(node["name"] for node in status["LiveNodes"])
     dead = status["DeadNodes"]
     if len(live) != 2 or dead:
-        sys.exit(f"expected two live region servers and no dead ones, got {live}, dead {dead}")
+        sys.exit(
+            f"expected two live region servers and no dead ones, got {live}, dead {dead}"
+        )
     print(f"HBase {running}, masters isActiveMaster {masters}, region servers {live}")
 
 
@@ -86,31 +90,48 @@ def round_trip(namespace: str) -> None:
     reader = pod_url(namespace, "restserver", 1, 8080)
     for compression in ["NONE", "SNAPPY", "GZ"]:
         table = f"smoke_{compression.lower()}"
-        schema = {"name": table, "ColumnSchema": [{"name": "cf", "COMPRESSION": compression}]}
-        response = requests.put(f"{writer}/{table}/schema", json=schema, headers=JSON, timeout=60)
+        schema = {
+            "name": table,
+            "ColumnSchema": [{"name": "cf", "COMPRESSION": compression}],
+        }
+        response = requests.put(
+            f"{writer}/{table}/schema", json=schema, headers=JSON, timeout=60
+        )
         if response.status_code not in (200, 201):
-            sys.exit(f"creating {table} answered {response.status_code}: {response.text}")
+            sys.exit(
+                f"creating {table} answered {response.status_code}: {response.text}"
+            )
 
         response = requests.get(f"{reader}/{table}/schema", headers=JSON, timeout=10)
         response.raise_for_status()
         family = response.json()["ColumnSchema"][0]
         if family["COMPRESSION"] != compression:
-            sys.exit(f"{table} has compression {family['COMPRESSION']}, expected {compression}")
+            sys.exit(
+                f"{table} has compression {family['COMPRESSION']}, expected {compression}"
+            )
 
         cells = {
             "Row": [
-                {"key": b64(key), "Cell": [{"column": b64("cf:value"), "$": b64(value)}]}
+                {
+                    "key": b64(key),
+                    "Cell": [{"column": b64("cf:value"), "$": b64(value)}],
+                }
                 for key, value in ROWS.items()
             ]
         }
-        response = requests.put(f"{writer}/{table}/fakerow", json=cells, headers=JSON, timeout=60)
+        response = requests.put(
+            f"{writer}/{table}/fakerow", json=cells, headers=JSON, timeout=60
+        )
         if response.status_code != 200:
-            sys.exit(f"writing to {table} answered {response.status_code}: {response.text}")
+            sys.exit(
+                f"writing to {table} answered {response.status_code}: {response.text}"
+            )
 
         response = requests.get(f"{reader}/{table}/*", headers=JSON, timeout=60)
         response.raise_for_status()
         read = {
-            unb64(row["key"]): unb64(row["Cell"][0]["$"]) for row in response.json()["Row"]
+            unb64(row["key"]): unb64(row["Cell"][0]["$"])
+            for row in response.json()["Row"]
         }
         if read != ROWS:
             sys.exit(f"{table} read back {read}, expected {ROWS}")
@@ -120,7 +141,9 @@ def round_trip(namespace: str) -> None:
 
         response = requests.delete(f"{writer}/{table}/schema", timeout=60)
         response.raise_for_status()
-        print(f"{table}: {len(read)} rows written through restserver-0, read back through restserver-1")
+        print(
+            f"{table}: {len(read)} rows written through restserver-0, read back through restserver-1"
+        )
 
 
 def main() -> None:

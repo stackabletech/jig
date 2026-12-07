@@ -34,12 +34,19 @@ def run(statement):
         rows += result.get("data", [])
         if "nextUri" not in result:
             return rows
-        response = requests.get(result["nextUri"], headers={"X-Trino-User": "admin"}, verify=False, timeout=30)
+        response = requests.get(
+            result["nextUri"],
+            headers={"X-Trino-User": "admin"},
+            verify=False,
+            timeout=30,
+        )
 
 
 for statement in statements:
     rows = run(statement)
 print(rows)
 
-if expect_positive and not (len(rows) == 1 and isinstance(rows[0][0], int) and rows[0][0] > 0):
+if expect_positive and not (
+    len(rows) == 1 and isinstance(rows[0][0], int) and rows[0][0] > 0
+):
     sys.exit(f"[FAIL] expected one positive count, got {rows}")

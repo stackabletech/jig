@@ -25,12 +25,16 @@ def query(base_url: str, payload: dict) -> dict:
         json={"input": payload},
         timeout=10,
     )
-    assert response.status_code == 200, f"{payload}: HTTP {response.status_code}: {response.text}"
+    assert response.status_code == 200, (
+        f"{payload}: HTTP {response.status_code}: {response.text}"
+    )
     return response.json().get("result", {})
 
 
 def check(username: str, info: dict, expected: dict):
-    assert info["username"] == username, f"{username}: got username {info['username']!r}"
+    assert info["username"] == username, (
+        f"{username}: got username {info['username']!r}"
+    )
     assert sorted(info["groups"]) == expected["groups"], (
         f"{username}: got groups {info['groups']}, expected {expected['groups']}"
     )
@@ -42,18 +46,24 @@ def check(username: str, info: dict, expected: dict):
 
 def main(base_url: str):
     for username, expected in EXPECTED.items():
-        by_name = query(base_url, {"username": username}).get("currentUserInfoByUsername")
+        by_name = query(base_url, {"username": username}).get(
+            "currentUserInfoByUsername"
+        )
         assert by_name is not None, f"{username}: no user info by username"
         check(username, by_name, expected)
 
         by_id = query(base_url, {"id": by_name["id"]}).get("currentUserInfoById")
         assert by_id is not None, f"{username}: no user info by id {by_name['id']}"
         check(username, by_id, expected)
-        assert by_id["id"] == by_name["id"], f"{username}: id {by_id['id']} != {by_name['id']}"
+        assert by_id["id"] == by_name["id"], (
+            f"{username}: id {by_id['id']} != {by_name['id']}"
+        )
         print(f"{username}: {by_name}")
 
     unknown = query(base_url, {"username": "carol"})
-    assert "currentUserInfoByUsername" not in unknown, f"carol is not in the realm: {unknown}"
+    assert "currentUserInfoByUsername" not in unknown, (
+        f"carol is not in the realm: {unknown}"
+    )
     print("carol: no user info")
 
 

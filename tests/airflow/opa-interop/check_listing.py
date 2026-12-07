@@ -13,14 +13,20 @@ USERS = {"airflow": "airflow", "jane.doe": "T8mn72D9", "john.doe": "T8mn72D9"}
 
 def headers(username):
     response = requests.post(
-        f"{BASE}/auth/token", json={"username": username, "password": USERS[username]}, timeout=30
+        f"{BASE}/auth/token",
+        json={"username": username, "password": USERS[username]},
+        timeout=30,
     )
-    assert response.status_code == 201, f"{username}'s token got HTTP {response.status_code}: {response.text}"
+    assert response.status_code == 201, (
+        f"{username}'s token got HTTP {response.status_code}: {response.text}"
+    )
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
 def get(username, path, **params):
-    return requests.get(f"{API}/{path}", headers=headers(username), params=params, timeout=30)
+    return requests.get(
+        f"{API}/{path}", headers=headers(username), params=params, timeout=30
+    )
 
 
 # Airflow answers with at most 100 DAGs a page, so a listing is its total and its first page.
@@ -35,7 +41,9 @@ def listed(username, **params):
 
 every_dag = listed("airflow")
 assert every_dag[0] > 0, "The admin is listed no DAG"
-assert listed("airflow", dag_id_pattern=DAG_ID) == (1, [DAG_ID]), f"The admin is not listed {DAG_ID}"
+assert listed("airflow", dag_id_pattern=DAG_ID) == (1, [DAG_ID]), (
+    f"The admin is not listed {DAG_ID}"
+)
 
 for path in [f"dags/{DAG_ID}", "dags"]:
     refused = get("john.doe", path)
@@ -52,5 +60,9 @@ assert jane_listed == every_dag, (
     f"jane.doe, whom the policy allows every DAG, is listed {jane_listed}, the admin {every_dag}"
 )
 jane_found = listed("jane.doe", dag_id_pattern=DAG_ID)
-assert jane_found == (1, [DAG_ID]), f"Looking for {DAG_ID}, jane.doe is listed {jane_found}"
-print(f"jane.doe is listed all {every_dag[0]} DAGs and reads {DAG_ID}; john.doe is refused both")
+assert jane_found == (1, [DAG_ID]), (
+    f"Looking for {DAG_ID}, jane.doe is listed {jane_found}"
+)
+print(
+    f"jane.doe is listed all {every_dag[0]} DAGs and reads {DAG_ID}; john.doe is refused both"
+)

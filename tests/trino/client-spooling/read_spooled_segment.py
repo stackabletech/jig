@@ -45,9 +45,13 @@ if __name__ == "__main__":
             cursor.cancel()
             conn.close()
             if not rows or not str(rows[0][1]).startswith("Customer#"):
-                print(f"spooled segment {decodable.segment.uri} decoded to {len(rows)} rows, first: {rows[:1]}")
+                print(
+                    f"spooled segment {decodable.segment.uri} decoded to {len(rows)} rows, first: {rows[:1]}"
+                )
                 sys.exit(1)
-            print(f"{inline} inline segments, then a spooled {decodable.encoding} segment of {len(rows)} rows")
+            print(
+                f"{inline} inline segments, then a spooled {decodable.encoding} segment of {len(rows)} rows"
+            )
             sys.exit(0)
         inline += 1
         if inline >= MAX_SEGMENTS:

@@ -108,7 +108,9 @@ INGESTION_SPEC = {
 
 def url(cluster, namespace, role, path):
     name, _, rolegroup = cluster.partition("/")
-    host = f"{name}-{role}-{rolegroup or 'default'}-headless.{namespace}.svc.cluster.local"
+    host = (
+        f"{name}-{role}-{rolegroup or 'default'}-headless.{namespace}.svc.cluster.local"
+    )
     return f"{SCHEME}://{host}:{PORTS[role]}{path}"
 
 
@@ -136,7 +138,9 @@ def health(cluster, namespace):
         )
         print(f"{role}: HTTP {response.status_code} {response.text!r}")
         if response.status_code != 200 or response.text.strip() != "true":
-            fail(f"{role} is not healthy: HTTP {response.status_code} {response.text!r}")
+            fail(
+                f"{role} is not healthy: HTTP {response.status_code} {response.text!r}"
+            )
 
 
 def servers(cluster, namespace):
@@ -171,7 +175,9 @@ def spec(uri):
     """The ingestion spec, reading `uri` through Druid's `s3` input source when one is given."""
     if uri is None:
         return INGESTION_SPEC
-    io_config = dict(INGESTION_SPEC["spec"]["ioConfig"], inputSource={"type": "s3", "uris": [uri]})
+    io_config = dict(
+        INGESTION_SPEC["spec"]["ioConfig"], inputSource={"type": "s3", "uris": [uri]}
+    )
     return {**INGESTION_SPEC, "spec": dict(INGESTION_SPEC["spec"], ioConfig=io_config)}
 
 
@@ -220,7 +226,9 @@ def refused(cluster, namespace, uri, reason):
     if response.status_code == 200:
         fail(f"the task was accepted as {response.json()['task']}, expected a refusal")
     if reason not in response.text:
-        fail(f"HTTP {response.status_code} does not say {reason!r}: {response.text[:500]}")
+        fail(
+            f"HTTP {response.status_code} does not say {reason!r}: {response.text[:500]}"
+        )
 
 
 def count(cluster, namespace, rows):
@@ -263,9 +271,7 @@ def load_spec(cluster, namespace, claims):
     """Each segment the cluster serves has a loadSpec, where its historical loaded it from,
     matching `claims`."""
     path = f"/druid/coordinator/v1/datasources/{DATASOURCE}/segments?full"
-    response = SESSION.get(
-        url(cluster, namespace, "coordinator", path), timeout=30
-    )
+    response = SESSION.get(url(cluster, namespace, "coordinator", path), timeout=30)
     if response.status_code != 200:
         fail(f"GET {path}: HTTP {response.status_code}: {response.text[:500]}")
     segments = response.json()
@@ -278,7 +284,9 @@ def load_spec(cluster, namespace, claims):
             key, pattern = claim.split("=", 1)
             value = str(spec.get(key))
             if not re.fullmatch(pattern, value):
-                fail(f"{segment['identifier']}: loadSpec.{key} is {value!r}, expected {pattern!r}")
+                fail(
+                    f"{segment['identifier']}: loadSpec.{key} is {value!r}, expected {pattern!r}"
+                )
 
 
 if __name__ == "__main__":

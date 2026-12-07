@@ -40,7 +40,9 @@ if __name__ == "__main__":
     rows = cursor.fetchall()
     customers = sum(count for _, count in rows)
     if len(rows) != 25 or customers != 1500:
-        sys.exit(f"[FAIL] expected 1500 customers in 25 nations, got {customers} in {len(rows)}")
+        sys.exit(
+            f"[FAIL] expected 1500 customers in 25 nations, got {customers} in {len(rows)}"
+        )
 
     info = requests.get(
         f"https://{args.coordinator}:8443/v1/query/{cursor.query_id}",
@@ -51,6 +53,10 @@ if __name__ == "__main__":
     info.raise_for_status()
     retry_policy = info.json()["retryPolicy"]
     if retry_policy != "TASK":
-        sys.exit(f"[FAIL] query {cursor.query_id} ran with retry policy {retry_policy}, expected TASK")
+        sys.exit(
+            f"[FAIL] query {cursor.query_id} ran with retry policy {retry_policy}, expected TASK"
+        )
 
-    print(f"[OK] query {cursor.query_id} ran with retry policy TASK and returned 1500 customers in 25 nations")
+    print(
+        f"[OK] query {cursor.query_id} ran with retry policy TASK and returned 1500 customers in 25 nations"
+    )

@@ -91,7 +91,9 @@ def check_table(client, table_name, location):
     else:
         matches = bool(urlparse(actual).scheme) and urlparse(actual).path == expected
     if not matches:
-        sys.exit(f"Table {table_name} is stored at {stored.sd.location}, expected {location}")
+        sys.exit(
+            f"Table {table_name} is stored at {stored.sd.location}, expected {location}"
+        )
     print(f"location {table_name} {stored.sd.location}")
 
 

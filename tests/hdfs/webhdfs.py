@@ -71,8 +71,12 @@ def check_cluster(
     }
     expected = {t: datanodes for t in storage_types}
     if stats != expected:
-        sys.exit(f"expected datanodes in service per storage type {expected}, got {stats}")
-    print(f"namenodes {states} on {versions}, datanodes in service per storage type {stats}")
+        sys.exit(
+            f"expected datanodes in service per storage type {expected}, got {stats}"
+        )
+    print(
+        f"namenodes {states} on {versions}, datanodes in service per storage type {stats}"
+    )
 
 
 def write(addresses: list[str], path: str, storage_policy: str | None) -> None:
@@ -101,7 +105,9 @@ def write(addresses: list[str], path: str, storage_policy: str | None) -> None:
         ).json()["BlockLocations"]["BlockLocation"]
         types = {t for block in locations for t in block["storageTypes"]}
         if not locations or types != {"SSD"}:
-            sys.exit(f"{path} under {storage_policy} is stored on {types}, expected only SSD")
+            sys.exit(
+                f"{path} under {storage_policy} is stored on {types}, expected only SSD"
+            )
         print(f"{path} is stored on {types}")
 
 
@@ -113,7 +119,9 @@ def read(addresses: list[str], path: str) -> None:
     if response.status_code != 200:
         sys.exit(f"OPEN {path} answered {response.status_code}: {response.text}")
     if response.content != contents(path):
-        sys.exit(f"{path} read back {len(response.content)} bytes that differ from what was written")
+        sys.exit(
+            f"{path} read back {len(response.content)} bytes that differ from what was written"
+        )
     print(f"read back {len(response.content)} bytes from {path} through {active}")
 
 

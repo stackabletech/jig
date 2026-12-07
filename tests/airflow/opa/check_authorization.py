@@ -14,8 +14,14 @@ USERS = {"jane.doe": "T8mn72D9", "richard.roe": "NvfpU518"}
 
 
 def token(username, password):
-    response = requests.post(f"{BASE}/auth/token", json={"username": username, "password": password}, timeout=30)
-    assert response.status_code == 201, f"{username}'s token got HTTP {response.status_code}: {response.text}"
+    response = requests.post(
+        f"{BASE}/auth/token",
+        json={"username": username, "password": password},
+        timeout=30,
+    )
+    assert response.status_code == 201, (
+        f"{username}'s token got HTTP {response.status_code}: {response.text}"
+    )
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
@@ -23,7 +29,9 @@ headers = {username: token(username, password) for username, password in USERS.i
 
 
 def answer(username, method, endpoint, expected, json=None):
-    response = requests.request(method, f"{API}/{endpoint}", headers=headers[username], json=json, timeout=30)
+    response = requests.request(
+        method, f"{API}/{endpoint}", headers=headers[username], json=json, timeout=30
+    )
     if expected == 403:
         assert response.status_code == 403 and response.json() == FORBIDDEN, (
             f"{method} {endpoint} as {username} got HTTP {response.status_code}, expected 403 {FORBIDDEN}: {response.text[:300]}"
@@ -50,12 +58,21 @@ granted("GET", "dags/example_trigger_target_dag/dagRuns")
 granted("GET", "pools")
 granted("GET", "pools/default_pool")
 # 409 once a retry finds the variable from the attempt before.
-response = requests.post(f"{API}/variables", headers=headers["jane.doe"], json={"key": "myVar", "value": "1"}, timeout=30)
-assert response.status_code in (201, 409), f"POST variables as jane.doe got HTTP {response.status_code}: {response.text}"
+response = requests.post(
+    f"{API}/variables",
+    headers=headers["jane.doe"],
+    json={"key": "myVar", "value": "1"},
+    timeout=30,
+)
+assert response.status_code in (201, 409), (
+    f"POST variables as jane.doe got HTTP {response.status_code}: {response.text}"
+)
 answer("richard.roe", "POST", "variables", 403, json={"key": "myVar", "value": "1"})
 granted("GET", "variables/myVar")
 granted("GET", "assets")
-assets = requests.get(f"{API}/assets", headers=headers["jane.doe"], timeout=30).json()["assets"]
+assets = requests.get(f"{API}/assets", headers=headers["jane.doe"], timeout=30).json()[
+    "assets"
+]
 assert assets, "The example DAGs declare no assets"
 # Looked up, because the ids follow the order the example DAGs are parsed in.
 granted("GET", f"assets/{assets[0]['id']}")

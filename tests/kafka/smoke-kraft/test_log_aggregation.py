@@ -20,7 +20,9 @@ response = subprocess.run(
     timeout=20,
 )
 components = json.loads(response.stdout).get("components", [])
-transforms = [c for c in components if c.get("componentType") == "COMPONENT_TYPE_TRANSFORM"]
+transforms = [
+    c for c in components if c.get("componentType") == "COMPONENT_TYPE_TRANSFORM"
+]
 
 empty = []
 per_container = 0

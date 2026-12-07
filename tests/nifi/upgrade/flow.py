@@ -135,7 +135,9 @@ def main():
         before = int(sys.argv[2])
         after = flow_files_queued()
         if after != before:
-            sys.exit(f"{before} flow files were queued before the upgrade, {after} after it")
+            sys.exit(
+                f"{before} flow files were queued before the upgrade, {after} after it"
+            )
         print(f"{after} flow files queued, as before the upgrade")
 
 

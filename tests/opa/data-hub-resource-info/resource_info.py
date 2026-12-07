@@ -69,14 +69,20 @@ def cases(namespace: str) -> list:
         return (
             "table",
             {**database, "schema": schema_name, "table": name},
-            record(f"urn:li:dataset:(urn:li:dataPlatform:trino,{trino}.tpch.{schema_name}.{name},PROD)", **expected),
+            record(
+                f"urn:li:dataset:(urn:li:dataPlatform:trino,{trino}.tpch.{schema_name}.{name},PROD)",
+                **expected,
+            ),
         )
 
     def topic(name, **expected):
         return (
             "stream",
             {"system": "kafka", "instance": kafka, "queue": name},
-            record(f"urn:li:dataset:(urn:li:dataPlatform:kafka,{kafka}.{name},PROD)", **expected),
+            record(
+                f"urn:li:dataset:(urn:li:dataPlatform:kafka,{kafka}.{name},PROD)",
+                **expected,
+            ),
         )
 
     platform_owned = owned_by(TECHNICAL, groups=["urn:li:corpGroup:data-platform"])
@@ -89,7 +95,9 @@ def cases(namespace: str) -> list:
             record(
                 container_urn(schema),
                 owners=owned_by(
-                    TECHNICAL, users=["urn:li:corpuser:erin.fischer"], groups=["urn:li:corpGroup:data-platform"]
+                    TECHNICAL,
+                    users=["urn:li:corpuser:erin.fischer"],
+                    groups=["urn:li:corpGroup:data-platform"],
                 ),
             ),
         ),
@@ -127,11 +135,17 @@ def cases(namespace: str) -> list:
                 tags=["urn:li:tag:public"],
                 domain="urn:li:domain:supply-chain",
                 owners=owned_by(
-                    BUSINESS, users=["urn:li:corpuser:carla.nowak"], groups=["urn:li:corpGroup:procurement"]
+                    BUSINESS,
+                    users=["urn:li:corpuser:carla.nowak"],
+                    groups=["urn:li:corpGroup:procurement"],
                 ),
             ),
         ),
-        ("chart", superset_item, record(f"urn:li:chart:(superset,{superset}.1)", owners=platform_owned)),
+        (
+            "chart",
+            superset_item,
+            record(f"urn:li:chart:(superset,{superset}.1)", owners=platform_owned),
+        ),
     ]
 
 
@@ -143,7 +157,9 @@ def query(base_url: str, rule: str, opa_input: dict) -> dict:
         json={"input": opa_input},
         timeout=30,
     )
-    assert response.status_code == 200, f"{rule} {opa_input}: HTTP {response.status_code}: {response.text}"
+    assert response.status_code == 200, (
+        f"{rule} {opa_input}: HTTP {response.status_code}: {response.text}"
+    )
     body = response.json()
     # The library answers only on a 200 from the fetcher, so a failed lookup leaves the rule undefined.
     assert "result" in body, f"{rule} {opa_input}: no result, the lookup failed: {body}"
@@ -153,11 +169,15 @@ def query(base_url: str, rule: str, opa_input: dict) -> dict:
 def main(base_url: str, namespace: str):
     for rule, opa_input, expected in cases(namespace):
         info = query(base_url, rule, opa_input)
-        assert normalize(info) == expected, f"{rule} {opa_input}: got {normalize(info)}, expected {expected}"
+        assert normalize(info) == expected, (
+            f"{rule} {opa_input}: got {normalize(info)}, expected {expected}"
+        )
 
         # The same URN asked for directly, past the derivation, has to give the same record.
         raw = query(base_url, "rawIdentifier", {"identifier": expected["urn"]})
-        assert raw == info, f"{expected['urn']}: rawIdentifier gave {raw}, {rule} gave {info}"
+        assert raw == info, (
+            f"{expected['urn']}: rawIdentifier gave {raw}, {rule} gave {info}"
+        )
         print(f"{rule} {opa_input}: {normalize(info)}")
 
 

@@ -47,7 +47,9 @@ def call(endpoint, account, key, method, path, query):
         + canonical_resource
     )
     signature = base64.b64encode(
-        hmac.new(base64.b64decode(key), string_to_sign.encode(), hashlib.sha256).digest()
+        hmac.new(
+            base64.b64decode(key), string_to_sign.encode(), hashlib.sha256
+        ).digest()
     ).decode()
     request.headers["Authorization"] = f"SharedKey {account}:{signature}"
     return requests.Session().send(request, verify=CA, timeout=30)
@@ -56,7 +58,9 @@ def call(endpoint, account, key, method, path, query):
 def create(endpoint, account, key, container):
     response = call(endpoint, account, key, "PUT", container, {"restype": "container"})
     if response.status_code not in (201, 409):
-        sys.exit(f"creating {container} answered {response.status_code}: {response.text[:500]}")
+        sys.exit(
+            f"creating {container} answered {response.status_code}: {response.text[:500]}"
+        )
     print(f"container {container}: {response.status_code}")
 
 
@@ -68,7 +72,9 @@ def blobs(endpoint, account, key, container):
             query["marker"] = marker
         response = call(endpoint, account, key, "GET", container, query)
         if response.status_code != 200:
-            sys.exit(f"listing {container} answered {response.status_code}: {response.text[:500]}")
+            sys.exit(
+                f"listing {container} answered {response.status_code}: {response.text[:500]}"
+            )
         root = ET.fromstring(response.content)
         for blob in root.iter("Blob"):
             yield blob.findtext("Name"), int(blob.findtext("Properties/Content-Length"))
@@ -78,16 +84,30 @@ def blobs(endpoint, account, key, container):
 
 
 def opensearch(url, user, password, path):
-    response = requests.get(f"{url}{path}", auth=(user, password), verify=CA, timeout=30)
+    response = requests.get(
+        f"{url}{path}", auth=(user, password), verify=CA, timeout=30
+    )
     if response.status_code != 200:
-        sys.exit(f"GET {response.url} answered {response.status_code}: {response.text[:500]}")
+        sys.exit(
+            f"GET {response.url} answered {response.status_code}: {response.text[:500]}"
+        )
     return response.json()
 
 
 def segments(endpoint, account, key, container, url, user, password, index):
-    uuid = opensearch(url, user, password, f"/{index}/_settings")[index]["settings"]["index"]["uuid"]
-    copies = opensearch(url, user, password, f"/_cat/shards/{index}?format=json&h=shard,prirep,docs")
-    holding = sorted({int(c["shard"]) for c in copies if c["prirep"] == "p" and int(c["docs"] or 0) > 0})
+    uuid = opensearch(url, user, password, f"/{index}/_settings")[index]["settings"][
+        "index"
+    ]["uuid"]
+    copies = opensearch(
+        url, user, password, f"/_cat/shards/{index}?format=json&h=shard,prirep,docs"
+    )
+    holding = sorted(
+        {
+            int(c["shard"])
+            for c in copies
+            if c["prirep"] == "p" and int(c["docs"] or 0) > 0
+        }
+    )
     if not holding:
         sys.exit(f"no primary of {index} holds a document: {copies}")
     found = {}
@@ -97,8 +117,12 @@ def segments(endpoint, account, key, container, url, user, password, index):
             found.setdefault(int(segment.group(1)), []).append(name)
     missing = [shard for shard in holding if shard not in found]
     if missing:
-        sys.exit(f"no segment file of {index} ({uuid}) in {container} for shards {missing}, which hold documents; found {found}")
-    print(f"segment files of {index} ({uuid}) in {container}: { {s: len(n) for s, n in sorted(found.items())} }")
+        sys.exit(
+            f"no segment file of {index} ({uuid}) in {container} for shards {missing}, which hold documents; found {found}"
+        )
+    print(
+        f"segment files of {index} ({uuid}) in {container}: { {s: len(n) for s, n in sorted(found.items())} }"
+    )
 
 
 if __name__ == "__main__":

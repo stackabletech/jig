@@ -69,15 +69,21 @@ def nodes(url, user, password, *expected):
     health = ok(call(url, user, password, "GET", "/_cluster/health"))
     if health["status"] != "green":
         sys.exit(f"cluster is {health['status']}, not green")
-    listed = ok(call(url, user, password, "GET", "/_cat/nodes?format=json&h=name,node.role"))
+    listed = ok(
+        call(url, user, password, "GET", "/_cat/nodes?format=json&h=name,node.role")
+    )
     wanted = dict(e.split("=", 1) for e in expected)
     roles = {}
     for node in listed:
         prefix = next((p for p in wanted if node["name"].startswith(p + "-")), None)
         if prefix is None:
-            sys.exit(f"node {node['name']} matches no expected prefix in {sorted(wanted)}")
+            sys.exit(
+                f"node {node['name']} matches no expected prefix in {sorted(wanted)}"
+            )
         if node["node.role"] != wanted[prefix]:
-            sys.exit(f"node {node['name']} has roles {node['node.role']!r}, expected {wanted[prefix]!r}")
+            sys.exit(
+                f"node {node['name']} has roles {node['node.role']!r}, expected {wanted[prefix]!r}"
+            )
         roles[node["name"]] = node["node.role"]
     for prefix in wanted:
         if not any(name.startswith(prefix + "-") for name in roles):
@@ -101,15 +107,21 @@ def write(url, user, password, index):
             {"doc": {"year": "2016"}},
         ]
     )
-    result = ok(call(url, user, password, "POST", "/_bulk?refresh=true", bulk, ndjson=True))
+    result = ok(
+        call(url, user, password, "POST", "/_bulk?refresh=true", bulk, ndjson=True)
+    )
     if result["errors"]:
         sys.exit(f"bulk request failed: {result}")
     print(f"wrote 3 documents to {index}")
 
 
 def search(url, user, password, index):
-    query = {"query": {"multi_match": {"query": "miller", "fields": ["title^2", "director"]}}}
-    hits = ok(call(url, user, password, "POST", f"/{index}/_search", query))["hits"]["hits"]
+    query = {
+        "query": {"multi_match": {"query": "miller", "fields": ["title^2", "director"]}}
+    }
+    hits = ok(call(url, user, password, "POST", f"/{index}/_search", query))["hits"][
+        "hits"
+    ]
     if [hit["_id"] for hit in hits] != ["1"]:
         sys.exit(f"searching for 'miller' found {hits}, expected document 1 only")
     updated = ok(call(url, user, password, "GET", f"/{index}/_doc/3"))["_source"]
@@ -119,32 +131,55 @@ def search(url, user, password, index):
 
 
 def shards(url, user, password, index, prefix):
-    listed = ok(call(url, user, password, "GET", f"/_cat/shards/{index}?format=json&h=shard,prirep,state,node"))
+    listed = ok(
+        call(
+            url,
+            user,
+            password,
+            "GET",
+            f"/_cat/shards/{index}?format=json&h=shard,prirep,state,node",
+        )
+    )
     if len(listed) != 8:
-        sys.exit(f"{index} has {len(listed)} shard copies, expected 4 primaries and 4 replicas: {listed}")
+        sys.exit(
+            f"{index} has {len(listed)} shard copies, expected 4 primaries and 4 replicas: {listed}"
+        )
     for copy in listed:
-        if copy["state"] != "STARTED" or not (copy["node"] or "").startswith(prefix + "-"):
+        if copy["state"] != "STARTED" or not (copy["node"] or "").startswith(
+            prefix + "-"
+        ):
             sys.exit(f"shard copy {copy} is not started on a {prefix}-* node")
-    print(f"all 8 shard copies of {index} started on {sorted({c['node'] for c in listed})}")
+    print(
+        f"all 8 shard copies of {index} started on {sorted({c['node'] for c in listed})}"
+    )
 
 
 def metric(url, user, password, path, selector, value):
     wanted = re.fullmatch(r"([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{(.*)\})?", selector)
-    name, labels = wanted.group(1), dict(re.findall(r'(\w+)="([^"]*)"', wanted.group(2) or ""))
+    name, labels = (
+        wanted.group(1),
+        dict(re.findall(r'(\w+)="([^"]*)"', wanted.group(2) or "")),
+    )
     response = call(url, user, password, "GET", path)
     if response.status_code != 200:
-        sys.exit(f"GET {response.url} answered {response.status_code}: {response.text[:500]}")
+        sys.exit(
+            f"GET {response.url} answered {response.status_code}: {response.text[:500]}"
+        )
     samples = []
     for line in response.text.splitlines():
         sample = re.fullmatch(r"([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{(.*)\})? (\S+)", line)
         if not sample and line and not line.startswith("#"):
-            sys.exit(f"{response.url} has a line that is neither a comment nor a sample: {line!r}")
+            sys.exit(
+                f"{response.url} has a line that is neither a comment nor a sample: {line!r}"
+            )
         if sample and sample.group(1) == name:
             sample_labels = dict(re.findall(r'(\w+)="([^"]*)"', sample.group(2) or ""))
             if labels.items() <= sample_labels.items():
                 samples.append((sample_labels, float(sample.group(3))))
     if len(samples) != 1:
-        sys.exit(f"{len(samples)} samples of {selector} in {response.url}, expected one: {samples}")
+        sys.exit(
+            f"{len(samples)} samples of {selector} in {response.url}, expected one: {samples}"
+        )
     if samples[0][1] != float(value):
         sys.exit(f"{selector} is {samples[0][1]} in {response.url}, expected {value}")
     print(f"{selector} is {value} in {response.url}")
@@ -152,4 +187,12 @@ def metric(url, user, password, path, selector, value):
 
 if __name__ == "__main__":
     url, command, *args = sys.argv[1:]
-    {"request": request, "send": send, "nodes": nodes, "write": write, "search": search, "shards": shards, "metric": metric}[command](url, *args)
+    {
+        "request": request,
+        "send": send,
+        "nodes": nodes,
+        "write": write,
+        "search": search,
+        "shards": shards,
+        "metric": metric,
+    }[command](url, *args)

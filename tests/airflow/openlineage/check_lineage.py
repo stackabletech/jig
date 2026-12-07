@@ -23,18 +23,24 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 response = requests.get(f"{receiver}/events", timeout=10, verify=False)
 assert response.status_code == 200, f"The receiver answered HTTP {response.status_code}"
 events = [json.loads(line) for line in response.text.splitlines() if line.strip()]
-received = [f"{e['eventType']} {e['job']['namespace']}/{e['job']['name']}" for e in events]
+received = [
+    f"{e['eventType']} {e['job']['namespace']}/{e['job']['name']}" for e in events
+]
 
 
 def complete(job, run_facet):
     found = [
-        e for e in events
+        e
+        for e in events
         if e["eventType"] == "COMPLETE"
         and e["job"]["namespace"] == run_id
         and e["job"]["name"] == job
-        and e["run"]["facets"].get(run_facet, {}).get("dagRun", {}).get("run_id") == run_id
+        and e["run"]["facets"].get(run_facet, {}).get("dagRun", {}).get("run_id")
+        == run_id
     ]
-    assert len(found) == 1, f"Expected one COMPLETE event of {run_id}/{job} for run {run_id}, received {received}"
+    assert len(found) == 1, (
+        f"Expected one COMPLETE event of {run_id}/{job} for run {run_id}, received {received}"
+    )
     return found[0]
 
 
@@ -43,12 +49,12 @@ def datasets(event, key):
 
 
 task = complete(TASK_JOB, "airflow")
-assert datasets(task, "inputs") == [{"namespace": "s3://lineage-in", "name": "input.csv"}], (
-    f"{TASK_JOB}'s inputs are {datasets(task, 'inputs')}"
-)
-assert datasets(task, "outputs") == [{"namespace": "s3://lineage-out", "name": "output.csv"}], (
-    f"{TASK_JOB}'s outputs are {datasets(task, 'outputs')}"
-)
+assert datasets(task, "inputs") == [
+    {"namespace": "s3://lineage-in", "name": "input.csv"}
+], f"{TASK_JOB}'s inputs are {datasets(task, 'inputs')}"
+assert datasets(task, "outputs") == [
+    {"namespace": "s3://lineage-out", "name": "output.csv"}
+], f"{TASK_JOB}'s outputs are {datasets(task, 'outputs')}"
 
 dag = complete(DAG_ID, "airflowDagRun")
 state = dag["run"]["facets"]["airflowState"]["dagRunState"]
@@ -57,4 +63,6 @@ parent = task["run"]["facets"]["parent"]["run"]["runId"]
 assert parent == dag["run"]["runId"], (
     f"The task's event names the parent run {parent}, the DAG run's event is run {dag['run']['runId']}"
 )
-print(f"Received the COMPLETE events of {TASK_JOB}, with its datasets, and of {DAG_ID}, for run {run_id}")
+print(
+    f"Received the COMPLETE events of {TASK_JOB}, with its datasets, and of {DAG_ID}, for run {run_id}"
+)

@@ -17,12 +17,19 @@ parser.add_argument("--component", action="append")
 parser.add_argument("--heartbeat-after", type=datetime.fromisoformat)
 opts = parser.parse_args()
 
-components = opts.component or ["metadatabase", "scheduler", "triggerer", "dag_processor"]
+components = opts.component or [
+    "metadatabase",
+    "scheduler",
+    "triggerer",
+    "dag_processor",
+]
 url = "http://airflow-webserver:8080/api/v2/monitor/health"
 
 health = requests.get(url, timeout=10).json()
 states = {name: health[name]["status"] for name in components}
-assert all(state == "healthy" for state in states.values()), f"Not every component is healthy: {health}"
+assert all(state == "healthy" for state in states.values()), (
+    f"Not every component is healthy: {health}"
+)
 
 if opts.heartbeat_after:
     for name in components:

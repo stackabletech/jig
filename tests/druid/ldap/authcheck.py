@@ -35,7 +35,9 @@ def fail(message):
 
 def status(namespace, role, auth):
     host = f"{CLUSTER}-{role}-default-headless.{namespace}.svc.cluster.local"
-    response = requests.get(f"https://{host}:{PORTS[role]}/status", auth=auth, verify=CA, timeout=30)
+    response = requests.get(
+        f"https://{host}:{PORTS[role]}/status", auth=auth, verify=CA, timeout=30
+    )
     return response.status_code, response.text
 
 
@@ -54,15 +56,29 @@ def logins(namespace):
     for role in PORTS:
         expect(namespace, role, None, "anonymous", 401)
         expect(
-            namespace, role, ("integrationtest", "not-the-password"), "integrationtest with a wrong password",
-            401, says=WRONG_PASSWORD,
+            namespace,
+            role,
+            ("integrationtest", "not-the-password"),
+            "integrationtest with a wrong password",
+            401,
+            says=WRONG_PASSWORD,
         )
         expect(
-            namespace, role, ("nosuchuser", "nosuchuser"), "a user the directory does not have",
-            401, does_not_say=WRONG_PASSWORD,
+            namespace,
+            role,
+            ("nosuchuser", "nosuchuser"),
+            "a user the directory does not have",
+            401,
+            does_not_say=WRONG_PASSWORD,
         )
         # Last, so the refusals above came while the directory answered.
-        expect(namespace, role, ("integrationtest", "integrationtest"), "integrationtest", 200)
+        expect(
+            namespace,
+            role,
+            ("integrationtest", "integrationtest"),
+            "integrationtest",
+            200,
+        )
 
 
 def refused(namespace, user):

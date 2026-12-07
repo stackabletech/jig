@@ -41,7 +41,9 @@ def answers(who, url, **options):
         fail(f"{who}: {url} did not answer: {error}")
     print(f"{who}: {url}: HTTP {response.status_code} {response.text!r}")
     if response.status_code != 200 or response.text.strip() != "true":
-        fail(f"{who}: {url} answered HTTP {response.status_code} {response.text!r}, expected true")
+        fail(
+            f"{who}: {url} answered HTTP {response.status_code} {response.text!r}, expected true"
+        )
 
 
 def refuses(who, url, client, reason, evidence, **options):
@@ -50,10 +52,14 @@ def refuses(who, url, client, reason, evidence, **options):
         response = requests.get(url, timeout=10, **options)
     except requests.exceptions.RequestException as error:
         if not any(text in str(error) for text in evidence):
-            fail(f"{who}: {client} at {url} was refused, but not because {reason}: {error}")
+            fail(
+                f"{who}: {client} at {url} was refused, but not because {reason}: {error}"
+            )
         print(f"{who}: {client} at {url} refused, {reason}: {error}")
         return
-    fail(f"{who}: {client} at {url} got HTTP {response.status_code}, expected a refusal because {reason}")
+    fail(
+        f"{who}: {client} at {url} got HTTP {response.status_code}, expected a refusal because {reason}"
+    )
 
 
 def closed(who, host, port):
@@ -94,7 +100,12 @@ def check(mode, who, host, tls_port, plaintext_port=None):
             verify=f"{OTHER}/ca.crt",
         )
     elif mode == "internal-and-server-tls-and-tls-client-auth":
-        answers(who, https, verify=f"{DRUID}/ca.crt", cert=(f"{DRUID}/tls.crt", f"{DRUID}/tls.key"))
+        answers(
+            who,
+            https,
+            verify=f"{DRUID}/ca.crt",
+            cert=(f"{DRUID}/tls.crt", f"{DRUID}/tls.key"),
+        )
         refuses(
             who,
             https,
@@ -135,6 +146,11 @@ if __name__ == "__main__":
     # The Services of the role Listeners, which have only the port the mode serves.
     for role in ["broker", "coordinator"]:
         port = PORTS[role][1 if mode == "no-tls" else 0]
-        check(mode, f"{role} Listener", f"{CLUSTER}-{role}.{namespace}.svc.cluster.local", port)
+        check(
+            mode,
+            f"{role} Listener",
+            f"{CLUSTER}-{role}.{namespace}.svc.cluster.local",
+            port,
+        )
     host, port = router.rsplit(":", 1)
     check(mode, "discovered router", host, port)

@@ -17,7 +17,11 @@ def call(method, path, **kwargs):
     return response.json()
 
 
-login = call("POST", "security/login", json={"username": "admin", "password": password, "provider": "db"})
+login = call(
+    "POST",
+    "security/login",
+    json={"username": "admin", "password": password, "provider": "db"},
+)
 session.headers["Authorization"] = f"Bearer {login['access_token']}"
 session.headers["X-CSRFToken"] = call("GET", "security/csrf_token/")["result"]
 
@@ -30,12 +34,26 @@ for dashboard in dashboards:
     if not datasets:
         sys.exit(f"dashboard {dashboard['dashboard_title']!r} has no dataset")
     for dataset in datasets:
-        result = call("POST", "chart/data", json={
-            "datasource": {"id": dataset["id"], "type": "table"},
-            "queries": [{"metrics": [{"expressionType": "SQL", "sqlExpression": "COUNT(*)", "label": "rows"}]}],
-            "result_format": "json",
-            "result_type": "full",
-        })
+        result = call(
+            "POST",
+            "chart/data",
+            json={
+                "datasource": {"id": dataset["id"], "type": "table"},
+                "queries": [
+                    {
+                        "metrics": [
+                            {
+                                "expressionType": "SQL",
+                                "sqlExpression": "COUNT(*)",
+                                "label": "rows",
+                            }
+                        ]
+                    }
+                ],
+                "result_format": "json",
+                "result_type": "full",
+            },
+        )
         rows = result["result"][0]["data"][0]["rows"]
         print(f"{rows:>6}  {dashboard['dashboard_title']} / {dataset['table_name']}")
         if rows == 0:

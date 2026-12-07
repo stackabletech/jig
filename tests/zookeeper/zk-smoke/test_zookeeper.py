@@ -123,7 +123,12 @@ def check_quorum(hosts):
         response = try_get(url).json()
         state = response.get("server_stats", {}).get("server_state")
         if state is None:
-            print("Error for [" + url + "]: no server_stats.server_state in " + str(response))
+            print(
+                "Error for ["
+                + url
+                + "]: no server_stats.server_state in "
+                + str(response)
+            )
             exit(-1)
         states[host] = state
 

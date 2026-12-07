@@ -18,7 +18,12 @@ def login() -> str:
         try:
             response = SESSION.post(
                 f"{BASE}/api/v1/security/login",
-                json={"username": "admin", "password": "admin", "provider": "db", "refresh": True},
+                json={
+                    "username": "admin",
+                    "password": "admin",
+                    "provider": "db",
+                    "refresh": True,
+                },
                 timeout=10,
             )
             if response.ok:
@@ -39,7 +44,9 @@ def create(path: str, body: dict) -> int:
 
 def main():
     SESSION.headers["Authorization"] = f"Bearer {login()}"
-    SESSION.headers["X-CSRFToken"] = SESSION.get(f"{BASE}/api/v1/security/csrf_token/").json()["result"]
+    SESSION.headers["X-CSRFToken"] = SESSION.get(
+        f"{BASE}/api/v1/security/csrf_token/"
+    ).json()["result"]
     SESSION.headers["Referer"] = BASE
 
     # Superset's own metadata database, since any database with a table will do.
@@ -51,7 +58,10 @@ def main():
             "expose_in_sqllab": True,
         },
     )
-    dataset = create("/api/v1/dataset/", {"database": database, "schema": "public", "table_name": "logs"})
+    dataset = create(
+        "/api/v1/dataset/",
+        {"database": database, "schema": "public", "table_name": "logs"},
+    )
     chart = create(
         "/api/v1/chart/",
         {
@@ -59,27 +69,47 @@ def main():
             "datasource_id": dataset,
             "datasource_type": "table",
             "viz_type": "table",
-            "params": json.dumps({"viz_type": "table", "datasource": f"{dataset}__table"}),
+            "params": json.dumps(
+                {"viz_type": "table", "datasource": f"{dataset}__table"}
+            ),
         },
     )
     position = {
         "DASHBOARD_VERSION_KEY": "v2",
         "ROOT_ID": {"type": "ROOT", "id": "ROOT_ID", "children": ["GRID_ID"]},
-        "GRID_ID": {"type": "GRID", "id": "GRID_ID", "children": ["CHART-1"], "parents": ["ROOT_ID"]},
+        "GRID_ID": {
+            "type": "GRID",
+            "id": "GRID_ID",
+            "children": ["CHART-1"],
+            "parents": ["ROOT_ID"],
+        },
         "CHART-1": {
             "type": "CHART",
             "id": "CHART-1",
             "children": [],
             "parents": ["ROOT_ID", "GRID_ID"],
-            "meta": {"chartId": chart, "width": 4, "height": 50, "sliceName": "rif-test-chart"},
+            "meta": {
+                "chartId": chart,
+                "width": 4,
+                "height": 50,
+                "sliceName": "rif-test-chart",
+            },
         },
     }
     dashboard = create(
         "/api/v1/dashboard/",
-        {"dashboard_title": "rif-test-dashboard", "published": True, "position_json": json.dumps(position)},
+        {
+            "dashboard_title": "rif-test-dashboard",
+            "published": True,
+            "position_json": json.dumps(position),
+        },
     )
-    print(f"database {database}, dataset {dataset}, chart {chart}, dashboard {dashboard}")
-    assert (chart, dashboard) == (1, 1), "resource_info.py expects the chart and the dashboard to be 1"
+    print(
+        f"database {database}, dataset {dataset}, chart {chart}, dashboard {dashboard}"
+    )
+    assert (chart, dashboard) == (1, 1), (
+        "resource_info.py expects the chart and the dashboard to be 1"
+    )
 
 
 if __name__ == "__main__":

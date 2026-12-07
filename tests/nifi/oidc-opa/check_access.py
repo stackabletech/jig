@@ -40,18 +40,24 @@ def login(user):
     login_page = session.get(response.json()["authenticationConfiguration"]["loginUri"])
     expected_prefix = f"{keycloak_url}/realms/test/protocol/openid-connect/auth?response_type=code&client_id=nifi&scope="
     if not login_page.ok or not login_page.url.startswith(expected_prefix):
-        sys.exit(f"[FAIL] {user}: NiFi redirected to {login_page.url} (HTTP {login_page.status_code}), expected {expected_prefix}...")
+        sys.exit(
+            f"[FAIL] {user}: NiFi redirected to {login_page.url} (HTTP {login_page.status_code}), expected {expected_prefix}..."
+        )
     form = BeautifulSoup(login_page.text, "html.parser").form
     welcome = session.post(form["action"], data={"username": user, "password": user})
     if not welcome.ok or welcome.url != f"{nifi_url}/nifi/":
-        sys.exit(f"[FAIL] {user}: login ended at {welcome.url} (HTTP {welcome.status_code}), expected {nifi_url}/nifi/")
+        sys.exit(
+            f"[FAIL] {user}: login ended at {welcome.url} (HTTP {welcome.status_code}), expected {nifi_url}/nifi/"
+        )
     return session
 
 
 def permissions(session, user, resource):
     response = session.get(f"{nifi_url}/nifi-api{resource}", params={"uiOnly": "true"})
     if response.status_code != 200:
-        sys.exit(f"[FAIL] {user}: GET {resource}: HTTP {response.status_code}: {response.text.strip()[:200]}")
+        sys.exit(
+            f"[FAIL] {user}: GET {resource}: HTTP {response.status_code}: {response.text.strip()[:200]}"
+        )
     return response.json()["permissions"]
 
 
@@ -64,11 +70,23 @@ for user, expected in EXPECTED.items():
     counters = session.get(f"{nifi_url}/nifi-api/counters").status_code
     if counters not in (200, 403):
         sys.exit(f"[FAIL] {user}: GET /counters: HTTP {counters}")
-    actual = (group_a["canRead"], group_b["canRead"], processor_e["canRead"], processor_e["canWrite"], counters == 200)
-    for name, want, got in zip(("read A", "read B", "read E", "write E", "read the counters"), expected, actual):
+    actual = (
+        group_a["canRead"],
+        group_b["canRead"],
+        processor_e["canRead"],
+        processor_e["canWrite"],
+        counters == 200,
+    )
+    for name, want, got in zip(
+        ("read A", "read B", "read E", "write E", "read the counters"), expected, actual
+    ):
         if want != got:
-            failures.append(f"{user} {'may' if got else 'may not'} {name}, expected the opposite")
-    print(f"{user}: {dict(zip(('read A', 'read B', 'read E', 'write E', 'counters'), actual))}")
+            failures.append(
+                f"{user} {'may' if got else 'may not'} {name}, expected the opposite"
+            )
+    print(
+        f"{user}: {dict(zip(('read A', 'read B', 'read E', 'write E', 'counters'), actual))}"
+    )
 
 if failures:
     sys.exit("[FAIL] " + "; ".join(failures))

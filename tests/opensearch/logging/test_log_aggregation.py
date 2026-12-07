@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Asks the Vector aggregator and the agent of the automatic-log-config pod what they have seen.
 
-    test_log_aggregation.py events     every `filtered*` transform but `filteredInvalidEvents` has
-                                       passed an event on, and that one none
-    test_log_aggregation.py rollover   the agent has read twice the size at which the operator's
-                                       log4j2 config rolls the file over
+test_log_aggregation.py events     every `filtered*` transform but `filteredInvalidEvents` has
+                                   passed an event on, and that one none
+test_log_aggregation.py rollover   the agent has read twice the size at which the operator's
+                                   log4j2 config rolls the file over
 """
 
 import json
@@ -44,7 +44,9 @@ def events():
         if name == "filteredInvalidEvents":
             assert sent is None or int(sent) == 0, "Invalid log events were sent."
         elif name.startswith("filtered"):
-            assert sent is not None and int(sent) > 0, f'No events were sent in "{name}".'
+            assert sent is not None and int(sent) > 0, (
+                f'No events were sent in "{name}".'
+            )
 
 
 def rollover():
@@ -56,8 +58,12 @@ def rollover():
         for c in components("opensearch-nodes-automatic-vector:8686")
         if c.get("componentType") == "COMPONENT_TYPE_SOURCE"
     }
-    assert "files_opensearch_server" in sources, f"no source files_opensearch_server in {sorted(sources)}"
-    received = int(sources["files_opensearch_server"]["metrics"]["receivedBytesTotal"] or 0)
+    assert "files_opensearch_server" in sources, (
+        f"no source files_opensearch_server in {sorted(sources)}"
+    )
+    received = int(
+        sources["files_opensearch_server"]["metrics"]["receivedBytesTotal"] or 0
+    )
     assert received >= expected, (
         f"the log file has not rolled over twice yet: {received:,d} of {expected:,d} bytes read"
     )

@@ -45,20 +45,22 @@ if __name__ == "__main__":
         "table_location => 's3a://trino/delta-table')",
     )
 
-    (total,), = run(cursor, "SELECT count(*) FROM delta.default.delta_table")
+    ((total,),) = run(cursor, "SELECT count(*) FROM delta.default.delta_table")
     if total != 50000:
         sys.exit(f"[FAIL] expected 50000 rows in the table, got {total}")
-    (before,), = run(cursor, COUNT)
+    ((before,),) = run(cursor, COUNT)
     if before != 5000:
         sys.exit(f"[FAIL] expected 5000 rows of text5, got {before}")
 
     run(cursor, "DELETE FROM delta.default.delta_table WHERE text = 'text5'")
 
-    (after,), = run(cursor, COUNT)
+    ((after,),) = run(cursor, COUNT)
     if after != 0:
         sys.exit(f"[FAIL] expected no rows of text5 after the delete, got {after}")
-    (remaining,), = run(cursor, "SELECT count(*) FROM delta.default.delta_table")
+    ((remaining,),) = run(cursor, "SELECT count(*) FROM delta.default.delta_table")
     if remaining != 45000:
         sys.exit(f"[FAIL] expected 45000 rows after the delete, got {remaining}")
 
-    print("[OK] read 5000 rows of text5 from the Delta Lake table, deleted them, and 45000 remain")
+    print(
+        "[OK] read 5000 rows of text5 from the Delta Lake table, deleted them, and 45000 remain"
+    )

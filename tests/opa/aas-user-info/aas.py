@@ -24,7 +24,9 @@ class ClaimsHandler(BaseHTTPRequestHandler):
         if not sub or not scope:
             self.respond(400, {"error": "both sub and scope are required"})
             return
-        self.respond(200, {"sub": sub, "e-mail": f"{sub}@example.com", "company": scope})
+        self.respond(
+            200, {"sub": sub, "e-mail": f"{sub}@example.com", "company": scope}
+        )
 
 
 if __name__ == "__main__":

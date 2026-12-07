@@ -62,7 +62,9 @@ def must_fail(what, conn, expected):
     except Exception as e:  # noqa: BLE001
         # Refused, but not the way we predicted. Worth distinguishing: the check still holds, and a
         # changed exception type is a thing to know rather than a failure.
-        print(f"[OK] {what} was refused, though as {type(e).__name__} rather than {expected.__name__}")
+        print(
+            f"[OK] {what} was refused, though as {type(e).__name__} rather than {expected.__name__}"
+        )
         return
     fail(f"{what}: this SUCCEEDED and must not have")
 
@@ -114,7 +116,9 @@ def main():
         trino.exceptions.HttpError,
     )
 
-    must_work("https with the right password", secure(host, TRUSTED_CA, password="admin"))
+    must_work(
+        "https with the right password", secure(host, TRUSTED_CA, password="admin")
+    )
     must_fail(
         "https with an untrusted CA",
         secure(host, UNTRUSTED_CA, password="admin"),

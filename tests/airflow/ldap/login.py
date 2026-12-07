@@ -25,12 +25,18 @@ def form_login(username, password):
 
 
 session, page = form_login("integrationtest", "integrationtest")
-assert page.url == f"{BASE}/", f"The directory user's login ended on {page.url}, expected {BASE}/"
+assert page.url == f"{BASE}/", (
+    f"The directory user's login ended on {page.url}, expected {BASE}/"
+)
 dags = session.get(f"{BASE}/api/v2/dags", timeout=30)
-assert dags.status_code == 200, f"/api/v2/dags after the login got HTTP {dags.status_code}: {dags.text}"
+assert dags.status_code == 200, (
+    f"/api/v2/dags after the login got HTTP {dags.status_code}: {dags.text}"
+)
 
 user = session.get(f"{BASE}/auth/fab/v1/users/integrationtest", timeout=30)
-assert user.status_code == 200, f"Reading the user back got HTTP {user.status_code}: {user.text}"
+assert user.status_code == 200, (
+    f"Reading the user back got HTTP {user.status_code}: {user.text}"
+)
 expected_user = {
     "first_name": "Stackable",
     "last_name": "Integration-Test",
@@ -55,15 +61,23 @@ refused("integrationtest", "not-the-password", "A wrong password")
 refused("airflow", "airflow", "The database admin")
 
 wrong = requests.post(
-    f"{BASE}/auth/token", json={"username": "integrationtest", "password": "not-the-password"}, timeout=30
+    f"{BASE}/auth/token",
+    json={"username": "integrationtest", "password": "not-the-password"},
+    timeout=30,
 )
 assert wrong.status_code == 401 and wrong.json() == {"detail": "Invalid credentials"}, (
     f"A token for a wrong password got HTTP {wrong.status_code}: {wrong.text}"
 )
 # `/auth/token` tries the directory and then Airflow's database, so the admin the form refuses above
 # still gets an API token.
-admin = requests.post(f"{BASE}/auth/token", json={"username": "airflow", "password": "airflow"}, timeout=30)
-assert admin.status_code == 201, f"A token for the database admin got HTTP {admin.status_code}, expected 201: {admin.text}"
+admin = requests.post(
+    f"{BASE}/auth/token",
+    json={"username": "airflow", "password": "airflow"},
+    timeout=30,
+)
+assert admin.status_code == 201, (
+    f"A token for the database admin got HTTP {admin.status_code}, expected 201: {admin.text}"
+)
 print(
     "[OK] integrationtest logs in over LDAP as an Admin; the form refuses a wrong password and the database admin, "
     "who still gets an API token"

@@ -48,7 +48,9 @@ def get(path, **kwargs):
 
 def registered():
     response = get(f"/dags/{DAG_ID}")
-    assert response.status_code == 200, f"{DAG_ID} is not registered yet: HTTP {response.status_code}"
+    assert response.status_code == 200, (
+        f"{DAG_ID} is not registered yet: HTTP {response.status_code}"
+    )
 
 
 def trigger():
@@ -58,7 +60,9 @@ def trigger():
     body = {"dag_run_id": RUN_ID, "conf": {"message": message}}
     # A body without `logical_date` is rejected; null means "now".
     body["logical_date"] = None
-    response = requests.post(f"{api}/dags/{DAG_ID}/dagRuns", json=body, timeout=30, **auth)
+    response = requests.post(
+        f"{api}/dags/{DAG_ID}/dagRuns", json=body, timeout=30, **auth
+    )
     assert response.status_code in (200, 409), (
         f"Triggering {DAG_ID} got HTTP {response.status_code}: {response.text}"
     )
@@ -68,7 +72,9 @@ def trigger():
 def check():
     refused = 401
     wrong, _ = login("not-the-password")
-    assert wrong.status_code == refused, f"A wrong password got HTTP {wrong.status_code}, expected {refused}"
+    assert wrong.status_code == refused, (
+        f"A wrong password got HTTP {wrong.status_code}, expected {refused}"
+    )
     anonymous = requests.get(f"{api}/dags", timeout=30)
     assert anonymous.status_code == refused, (
         f"{api}/dags without credentials got HTTP {anonymous.status_code}, expected {refused}"
@@ -80,9 +86,13 @@ def check():
     )
 
     state = get(f"/dags/{DAG_ID}/dagRuns/{RUN_ID}").json()["state"]
-    task_instances = get(f"/dags/{DAG_ID}/dagRuns/{RUN_ID}/taskInstances").json()["task_instances"]
+    task_instances = get(f"/dags/{DAG_ID}/dagRuns/{RUN_ID}/taskInstances").json()[
+        "task_instances"
+    ]
     for task_instance in task_instances:
-        print(f"{task_instance['task_id']}: {task_instance['state']} on {task_instance['hostname']}")
+        print(
+            f"{task_instance['task_id']}: {task_instance['state']} on {task_instance['hostname']}"
+        )
     assert state == "success", f"{RUN_ID} is {state}"
     assert {ti["task_id"] for ti in task_instances} == {"run_this", "bash_task"}, (
         f"Expected the tasks run_this and bash_task, got {[ti['task_id'] for ti in task_instances]}"
@@ -90,15 +100,23 @@ def check():
 
     # The host a task ran on is what tells the executors apart: a Celery worker's pod, or a pod of
     # the task's own that KubernetesExecutor started and has since deleted.
-    expected_host = "airflow-worker-default-" if executor == "celery" else "example-trigger-target-dag-"
+    expected_host = (
+        "airflow-worker-default-"
+        if executor == "celery"
+        else "example-trigger-target-dag-"
+    )
     for task_instance in task_instances:
         assert task_instance["hostname"].startswith(expected_host), (
             f"{task_instance['task_id']} ran on {task_instance['hostname']!r}, expected a host "
             f"starting with {expected_host}"
         )
 
-    xcom = get(f"/dags/{DAG_ID}/dagRuns/{RUN_ID}/taskInstances/bash_task/xcomEntries/return_value")
-    assert xcom.status_code == 200, f"Reading bash_task's XCom got HTTP {xcom.status_code}: {xcom.text}"
+    xcom = get(
+        f"/dags/{DAG_ID}/dagRuns/{RUN_ID}/taskInstances/bash_task/xcomEntries/return_value"
+    )
+    assert xcom.status_code == 200, (
+        f"Reading bash_task's XCom got HTTP {xcom.status_code}: {xcom.text}"
+    )
     assert xcom.json()["value"] == expected_line, (
         f"Expected bash_task to return {expected_line!r}, got {xcom.json()['value']!r}"
     )
@@ -117,8 +135,12 @@ def check():
             auth=auth.get("auth"),
             timeout=30,
         )
-        assert log.status_code == 200, f"Reading bash_task's log got HTTP {log.status_code}: {log.text}"
-        assert expected_line in log.text, f"bash_task's log does not contain {expected_line!r}: {log.text}"
+        assert log.status_code == 200, (
+            f"Reading bash_task's log got HTTP {log.status_code}: {log.text}"
+        )
+        assert expected_line in log.text, (
+            f"bash_task's log does not contain {expected_line!r}: {log.text}"
+        )
 
     print(f"{DAG_ID} ran on the {executor} executor and returned {expected_line!r}")
 

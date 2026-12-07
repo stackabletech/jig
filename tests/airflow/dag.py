@@ -20,9 +20,13 @@ api = f"{BASE}/api/v2"
 dag_id, mode, *args = sys.argv[1:]
 
 token = requests.post(
-    f"{BASE}/auth/token", json={"username": "airflow", "password": "airflow"}, timeout=30
+    f"{BASE}/auth/token",
+    json={"username": "airflow", "password": "airflow"},
+    timeout=30,
 )
-assert token.status_code == 201, f"Login failed with HTTP {token.status_code}: {token.text}"
+assert token.status_code == 201, (
+    f"Login failed with HTTP {token.status_code}: {token.text}"
+)
 headers = {"Authorization": f"Bearer {token.json()['access_token']}"}
 
 
@@ -32,7 +36,9 @@ def get(path):
 
 def parsed_from(fileloc):
     response = get(f"/dags/{dag_id}/details")
-    assert response.status_code == 200, f"{dag_id} is not registered: HTTP {response.status_code}"
+    assert response.status_code == 200, (
+        f"{dag_id} is not registered: HTTP {response.status_code}"
+    )
     actual = response.json()["fileloc"]
     assert actual == fileloc, f"{dag_id} was parsed from {actual}, expected {fileloc}"
     print(f"{dag_id} is parsed from {actual}")
@@ -44,7 +50,9 @@ def trigger(run_id):
     ).raise_for_status()
     # A body without `logical_date` is rejected; null means "now".
     body = {"dag_run_id": run_id, "logical_date": None}
-    response = requests.post(f"{api}/dags/{dag_id}/dagRuns", json=body, headers=headers, timeout=30)
+    response = requests.post(
+        f"{api}/dags/{dag_id}/dagRuns", json=body, headers=headers, timeout=30
+    )
     assert response.status_code in (200, 409), (
         f"Triggering {dag_id} got HTTP {response.status_code}: {response.text}"
     )
@@ -52,13 +60,17 @@ def trigger(run_id):
 
 
 def task_state(run_id, task_id, expected):
-    actual = get(f"/dags/{dag_id}/dagRuns/{run_id}/taskInstances/{task_id}").json()["state"]
+    actual = get(f"/dags/{dag_id}/dagRuns/{run_id}/taskInstances/{task_id}").json()[
+        "state"
+    ]
     assert actual == expected, f"{task_id} in {run_id} is {actual}, expected {expected}"
     print(f"{task_id} in {run_id} is {actual}")
 
 
 def succeeded(run_id, *xcoms):
-    task_instances = get(f"/dags/{dag_id}/dagRuns/{run_id}/taskInstances").json()["task_instances"]
+    task_instances = get(f"/dags/{dag_id}/dagRuns/{run_id}/taskInstances").json()[
+        "task_instances"
+    ]
     for ti in task_instances:
         print(f"{ti['task_id']}: {ti['state']} on {ti['hostname']}, {ti['duration']} s")
     state = get(f"/dags/{dag_id}/dagRuns/{run_id}").json()["state"]
@@ -71,8 +83,15 @@ def succeeded(run_id, *xcoms):
             f"Reading {task_id}'s XCom got HTTP {response.status_code}: {response.text}"
         )
         actual = response.json()["value"]
-        assert actual == expected, f"{task_id} returned {actual!r}, expected {expected!r}"
+        assert actual == expected, (
+            f"{task_id} returned {actual!r}, expected {expected!r}"
+        )
         print(f"{task_id} returned {actual!r}")
 
 
-{"parsed-from": parsed_from, "trigger": trigger, "task-state": task_state, "succeeded": succeeded}[mode](*args)
+{
+    "parsed-from": parsed_from,
+    "trigger": trigger,
+    "task-state": task_state,
+    "succeeded": succeeded,
+}[mode](*args)

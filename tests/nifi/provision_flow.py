@@ -11,7 +11,12 @@ import time
 
 import nipyapi
 import urllib3
-from nipyapi.canvas import get_root_pg_id, list_all_controllers, schedule_controller, schedule_process_group
+from nipyapi.canvas import (
+    get_root_pg_id,
+    list_all_controllers,
+    schedule_controller,
+    schedule_process_group,
+)
 from nipyapi.nifi.api_client import ApiClient
 from nipyapi.security import service_login
 
@@ -67,7 +72,9 @@ for _ in range(10):
             print(f"not yet enabled {controller.component.name}: {e}")
     time.sleep(3)
 else:
-    sys.exit(f"[FAIL] controller services still not enabled: {[c.component.name for c in pending]}")
+    sys.exit(
+        f"[FAIL] controller services still not enabled: {[c.component.name for c in pending]}"
+    )
 
 schedule_process_group(pg_id, scheduled=True)
 print("process group started")

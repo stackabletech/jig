@@ -7,8 +7,12 @@ import requests
 
 # Makes OPA write a decision log, which `filteredAutomaticLogConfigServerOpaDecision` counts.
 def send_opa_decision_request():
-    response = requests.post("http://test-opa-server:8081/v1/data/test/world", timeout=10)
-    assert response.status_code == 200, f"OPA's data API answered HTTP {response.status_code}"
+    response = requests.post(
+        "http://test-opa-server:8081/v1/data/test/world", timeout=10
+    )
+    assert response.status_code == 200, (
+        f"OPA's data API answered HTTP {response.status_code}"
+    )
 
 
 def check_sent_events():

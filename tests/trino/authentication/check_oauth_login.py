@@ -20,7 +20,9 @@ form = BeautifulSoup(result.text, "html.parser").form
 if form is None:
     sys.exit(f"[FAIL] {result.url} has no login form")
 
-result = session.post(form["action"], data={"username": "test", "password": "test"}, timeout=30)
+result = session.post(
+    form["action"], data={"username": "test", "password": "test"}, timeout=30
+)
 result.raise_for_status()
 if result.url != login_url:
     sys.exit(f"[FAIL] expected a redirect back to {login_url}, ended at {result.url}")
