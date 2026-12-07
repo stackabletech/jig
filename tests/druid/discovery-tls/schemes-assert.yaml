@@ -1,0 +1,10 @@
+# `druid+https` is the SQLAlchemy dialect pydruid registers for TLS.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: druid
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  DRUID_AVATICA_JDBC: jdbc:avatica:remote:url=https://druid-router.{{ namespace }}.svc.cluster.local:9088/druid/v2/sql/avatica/
+  DRUID_SQLALCHEMY: druid+https://druid-router.{{ namespace }}.svc.cluster.local:9088/druid/v2/sql

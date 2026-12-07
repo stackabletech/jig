@@ -1,0 +1,38 @@
+# Druid only reads it at startup, which this case does not wait for.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: druid-hdfs
+data:
+  core-site.xml: <configuration/>
+  hdfs-site.xml: <configuration/>
+---
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: druid
+spec:
+  image:
+    productVersion: "{{ dimensions.druid_version.version }}"
+{%- if dimensions.druid_version.custom_image %}
+    custom: "{{ dimensions.druid_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    deepStorage:
+      hdfs:
+        configMapName: druid-hdfs
+        directory: /druid
+    metadataDatabase:
+      derby: {}
+    zookeeperConfigMapName: druid-znode
+{%- for role in ["brokers", "coordinators", "historicals", "middleManagers", "routers"] %}
+  {{ role }}:
+    config:
+      gracefulShutdownTimeout: 1s
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+{%- endfor %}
