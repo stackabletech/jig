@@ -1008,3 +1008,108 @@ async fn an_installed_release_running_another_build_is_refused_at_once() {
     assert!(mismatch_advice(&mismatches).contains("--skip-operator zookeeper"));
     assert!(announced.is_empty());
 }
+
+/// An operator whose log the kubelet rotated: its Pod serves the CRDs and belongs to the Helm
+/// release, runs `oci.stackable.tech/sdp/<name>-operator:<tag>`, and its log has no startup line.
+fn rotated_operator(reactor: &MockReactor, name: &str, tag: &str) {
+    let service = format!("{name}-operator");
+    reactor.set_resource(
+        "apiextensions.k8s.io/v1",
+        "CustomResourceDefinition",
+        &format!("things.{name}.stackable.tech"),
+        yaml(&format!(
+            "metadata: {{name: things.{name}.stackable.tech}}
+spec:
+  group: {name}.stackable.tech
+  conversion:
+    webhook:
+      clientConfig:
+        service: {{namespace: stackable-operators, name: {service}}}"
+        )),
+    );
+    reactor.set_resource(
+        "v1",
+        "Service",
+        &service,
+        yaml(&format!(
+            "metadata: {{name: {service}}}\nspec: {{selector: {{app: {service}}}}}"
+        )),
+    );
+    let pod = format!("{service}-pod");
+    let image = format!("oci.stackable.tech/sdp/{service}:{tag}");
+    reactor.set_resource(
+        "v1",
+        "Pod",
+        &pod,
+        yaml(&format!(
+            "metadata: {{name: {pod}, labels: {{app: {service}, app.kubernetes.io/instance: {service}}}}}
+spec: {{containers: [{{name: {service}, image: '{image}'}}]}}
+status:
+  phase: Running
+  containerStatuses: [{{name: {service}, image: '{image}'}}]"
+        )),
+    );
+    reactor.set_log(
+        &pod,
+        &service,
+        "INFO reconciled ZookeeperCluster test/simple-zk\n",
+    );
+}
+
+/// The kubelet rotates the log of an operator that has run for hours, and its startup line with
+/// the version goes. The image tag still says which release runs.
+#[tokio::test]
+async fn an_operator_whose_log_was_rotated_is_at_the_version_its_image_tag_names() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(
+        INSTALLED,
+        0,
+        &installed_json(&[("zookeeper", "26.11.0")]),
+        "",
+    );
+    rotated_operator(&reactor, "zookeeper", "26.11.0");
+
+    let (outcome, announced) = ensure_on(
+        &reactor,
+        &versions(&[("zookeeper", "26.11.0")]),
+        Duration::from_millis(500),
+    )
+    .await;
+
+    assert!(matches!(outcome, Ok(Outcome::Ready { .. })), "{outcome:?}");
+    assert!(announced.is_empty());
+    assert_eq!(reactor.command_log(), [INSTALLED]);
+}
+
+/// A build Tilt deployed over a release runs an image tagged by Tilt, so with the log rotated the
+/// tag still shows it is not the release.
+#[tokio::test]
+async fn a_rotated_log_does_not_hide_another_build_over_the_release() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(
+        INSTALLED,
+        0,
+        &installed_json(&[("zookeeper", "26.11.0")]),
+        "",
+    );
+    rotated_operator(&reactor, "zookeeper", "tilt-3f9a2c1e8b7d");
+
+    let (outcome, _) = ensure_on(
+        &reactor,
+        &versions(&[("zookeeper", "26.11.0")]),
+        Duration::from_secs(10),
+    )
+    .await;
+
+    let Ok(Outcome::Refused(mismatches)) = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(
+        mismatches,
+        [Mismatch::Build {
+            operator: "zookeeper".to_string(),
+            wanted: "26.11.0".to_string(),
+            running: "tilt-3f9a2c1e8b7d".to_string(),
+        }]
+    );
+}

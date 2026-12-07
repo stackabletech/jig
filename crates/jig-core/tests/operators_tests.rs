@@ -444,3 +444,106 @@ async fn a_webhook_service_that_cannot_be_read_fails_the_search() {
          Service/zookeeper-operator: Service zookeeper-operator is forbidden"
     );
 }
+
+/// A ZooKeeper operator pod running `image`, whose log has no startup line left.
+fn rotated_operator_pod(reactor: &MockReactor, name: &str, image: &str) {
+    reactor.set_resource(
+        "v1",
+        "Pod",
+        name,
+        yaml(&format!(
+            "metadata: {{name: {name}, labels: {{app: zk-op}}}}
+spec:
+  containers: [{{name: zookeeper-operator, image: '{image}'}}]
+status:
+  phase: Running
+  containerStatuses: [{{name: zookeeper-operator, image: '{image}'}}]"
+        )),
+    );
+    reactor.set_log(name, "zookeeper-operator", "INFO reconciled\n");
+}
+
+/// The kubelet rotates the log of an operator that has run for hours, and the startup line naming
+/// its version goes with it.
+#[tokio::test]
+async fn an_operator_whose_log_was_rotated_is_at_the_version_its_image_tag_names() {
+    let reactor = MockReactor::new();
+    zookeeper_crd_and_service(&reactor, "{app: zk-op}");
+    rotated_operator_pod(
+        &reactor,
+        "zk-op-1",
+        "oci.stackable.tech/sdp/zookeeper-operator:26.7.0",
+    );
+
+    let found = operators::find_stackable(&reactor)
+        .await
+        .expect("find answers");
+
+    assert_eq!(
+        operators::not_at(&found, &expected(&[("zookeeper", "26.7.0")])),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        operators::not_at(&found, &expected(&[("zookeeper", "0.0.0-dev")])),
+        vec!["zookeeper-operator: image tag 26.7.0, waiting for 0.0.0-dev"]
+    );
+}
+
+/// The image tag is only read when no log names a version: the log names the build that runs, the
+/// tag only the image that was deployed.
+#[tokio::test]
+async fn a_logged_version_wins_over_the_image_tag() {
+    let reactor = MockReactor::new();
+    zookeeper_crd_and_service(&reactor, "{app: zk-op}");
+    rotated_operator_pod(
+        &reactor,
+        "zk-op-1",
+        "oci.stackable.tech/sdp/zookeeper-operator:26.7.0",
+    );
+    reactor.set_log(
+        "zk-op-1",
+        "zookeeper-operator",
+        &START_LINE.replace("26.7.0", "0.0.0-dev"),
+    );
+
+    let found = operators::find_stackable(&reactor)
+        .await
+        .expect("find answers");
+
+    assert_eq!(
+        operators::not_at(&found, &expected(&[("zookeeper", "26.7.0")])),
+        vec!["zookeeper-operator: 0.0.0-dev, waiting for 26.7.0"]
+    );
+}
+
+fn container(image: &str) -> OperatorContainer {
+    OperatorContainer {
+        namespace: "stackable-operators".to_string(),
+        pod: "pod".to_string(),
+        container: "c".to_string(),
+        image: image.to_string(),
+        image_id: None,
+        version: None,
+        package_version: None,
+    }
+}
+
+#[test]
+fn only_the_operator_s_own_tagged_image_names_a_version() {
+    let containers = [
+        container("oci.stackable.tech/sdp/secret-operator:26.11.0@sha256:0123456789ab"),
+        container("oci.stackable.tech/sdp/sig-storage/csi-provisioner:v5.3.0"),
+        container("localhost:5000/secret-operator@sha256:0123456789ab"),
+        container("localhost:5000/other/secret-operator-sidecar:1.0"),
+    ];
+
+    let running = operators::running_versions("secret", &containers);
+
+    assert_eq!(running.versions, BTreeSet::from(["26.11.0"]));
+    assert!(running.from_image);
+    assert!(
+        operators::running_versions("secret", &containers[1..])
+            .versions
+            .is_empty()
+    );
+}

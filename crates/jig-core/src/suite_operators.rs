@@ -5,7 +5,7 @@
 //! refuses the run rather than being replaced, since another run or a person may be using it.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     path::Path,
     time::{Duration, Instant},
 };
@@ -316,16 +316,16 @@ pub async fn ensure(
         let found =
             crate::operators::find_released(reactor, OPERATOR_NAMESPACE, present.keys()).await?;
         for ((operator, wanted), found) in present.iter().zip(&found.operators) {
-            let logged: BTreeSet<&str> = found
-                .containers
-                .iter()
-                .filter_map(|container| container.package_version.as_deref())
-                .collect();
-            if !logged.is_empty() && !logged.contains(wanted.as_str()) {
+            let running = crate::operators::running_versions(operator, &found.containers);
+            if !running.versions.is_empty() && !running.versions.contains(wanted.as_str()) {
                 mismatches.push(Mismatch::Build {
                     operator: operator.clone(),
                     wanted: wanted.clone(),
-                    running: logged.into_iter().collect::<Vec<_>>().join(" and "),
+                    running: running
+                        .versions
+                        .into_iter()
+                        .collect::<Vec<_>>()
+                        .join(" and "),
                 });
             }
         }

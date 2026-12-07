@@ -309,6 +309,8 @@ install        ready after 48s, installed already: commons=0.0.0-dev, listener=0
 - **An operator stackablectl reports at its version whose pods run another build refuses the run**, such as a build Tilt deployed over an installed release, because waiting would not change it.
   `--skip-operator` tests against that build.
 - **jig waits until each operator runs its version**, as [`operators:` on a case](#operators) does: every running pod behind its `<name>-operator` Service has logged that `pkg_version`.
+  The kubelet rotates the log of an operator that has run for hours, and the startup line naming its version goes with it, so when no pod's log still names a `pkg_version`, jig reads the tag of each `<name>-operator` image instead: `oci.stackable.tech/sdp/zookeeper-operator:26.11.0` runs 26.11.0.
+  A logged version always wins over the tag, because the log names the build that runs, and a build Tilt deployed runs an image Tilt tagged, which no release version matches.
   The operators of SDP 25.11 and older serve no conversion webhook, so while a Stackable CRD on the cluster has none, an operator no webhook leads to is judged by the running pods of its Helm release, `app.kubernetes.io/instance=<name>-operator` in `stackable-operators`, its CSI node driver included.
   A pull request build logs `0.0.0-pr<n>`.
   The wait ends after 10 minutes, and an install that fails or runs out stops the run with [exit code 3](operations.md#exit-codes).
@@ -482,6 +484,7 @@ Teardown removes them again, so the cluster is left with no SDP operators and no
 
 It becomes a task named `install-operators`, which every task without a `needs:` needs, so a task of that name is an error.
 The task runs `stackablectl release install <release> -i <operator>... --no-cache`, then waits until each operator runs the version `stackablectl release describe` gives it: every running pod behind the Service its CRDs' conversion webhook names, `<operator>-operator`, has logged that `pkg_version`, which is the version a build from `main` logs as `0.0.0-dev`.
+A pod whose log no longer names its version, because the kubelet rotated it, is judged by its image tag, as for [the suite's `operators:`](#operators-the-sdp-operators-the-suite-needs).
 An operator of SDP 25.11 or older, which serves no webhook, is judged by the running pods of its Helm release instead, as for [the suite's `operators:`](#operators-the-sdp-operators-the-suite-needs).
 A task that fails there names what each operator runs, such as `zookeeper-operator: 26.3.0, waiting for 26.7.0`.
 

@@ -413,8 +413,58 @@ fn spec_image(pod: &Value, container: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// The versions the running containers of `operator` (as stackablectl names it) run, and where
+/// they were read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunningVersions<'a> {
+    pub versions: BTreeSet<&'a str>,
+    /// The versions are the tags of the `<operator>-operator` images, because no container's log
+    /// still names its `pkg_version`.
+    pub from_image: bool,
+}
+
+/// The `pkg_version` each container logs, or, when no log names one, the tag of each container
+/// running an `<operator>-operator` image. The kubelet rotates a long-running operator's log and
+/// the startup line goes with it, while the image stays. The log comes first because it names the
+/// build that runs: a build Tilt deployed over a release logs another version than the release.
+pub fn running_versions<'a>(
+    operator: &str,
+    containers: &'a [OperatorContainer],
+) -> RunningVersions<'a> {
+    let logged: BTreeSet<&str> = containers
+        .iter()
+        .filter_map(|container| container.package_version.as_deref())
+        .collect();
+    if !logged.is_empty() {
+        return RunningVersions {
+            versions: logged,
+            from_image: false,
+        };
+    }
+    let repository = format!("{operator}-operator");
+    RunningVersions {
+        versions: containers
+            .iter()
+            .filter_map(|container| image_tag(&container.image, &repository))
+            .collect(),
+        from_image: true,
+    }
+}
+
+/// The tag of `image` when its repository's last path segment is `repository`. A digest after the
+/// tag is ignored, and an image pinned by digest alone has no tag.
+fn image_tag<'a>(image: &'a str, repository: &str) -> Option<&'a str> {
+    let image = image.split_once('@').map_or(image, |(name, _)| name);
+    let (name, tag) = image.rsplit_once(':')?;
+    // A registry port (`host:5000/repo`) is no tag.
+    if tag.contains('/') {
+        return None;
+    }
+    (name.rsplit('/').next() == Some(repository)).then_some(tag)
+}
+
 /// What keeps the operators from running the versions `expected` names, one line per operator, or
-/// nothing once each has a running pod and every container that logs a `pkg_version` logs the
+/// nothing once each has a running pod and every version [`running_versions`] reads is the
 /// expected one. `expected` maps an operator as stackablectl names it to its version, and an
 /// operator is found by the Service its Helm chart names `<operator>-operator`.
 pub fn not_at(found: &RunOperators, expected: &BTreeMap<String, String>) -> Vec<String> {
@@ -429,19 +479,21 @@ pub fn not_at(found: &RunOperators, expected: &BTreeMap<String, String>) -> Vec<
             ));
             continue;
         };
-        let logged: BTreeSet<&str> = operator
-            .containers
-            .iter()
-            .filter_map(|container| container.package_version.as_deref())
-            .collect();
-        if logged.is_empty() {
+        let running = running_versions(name, &operator.containers);
+        if running.versions.is_empty() {
             lines.push(format!(
-                "{service}: no running pod has logged its version, waiting for {version}"
+                "{service}: no running pod has logged its version or runs a tagged {service} \
+                 image, waiting for {version}"
             ));
-        } else if logged.len() > 1 || !logged.contains(version.as_str()) {
+        } else if running.versions.len() > 1 || !running.versions.contains(version.as_str()) {
+            let source = if running.from_image { "image tag " } else { "" };
             lines.push(format!(
-                "{service}: {}, waiting for {version}",
-                logged.into_iter().collect::<Vec<_>>().join(" and ")
+                "{service}: {source}{}, waiting for {version}",
+                running
+                    .versions
+                    .into_iter()
+                    .collect::<Vec<_>>()
+                    .join(" and ")
             ));
         }
     }
