@@ -3,11 +3,13 @@
 # the python check asserts every one of those counters moved.
 #
 # This is also the only Kafka case with a Vector agent, so it owns the sidecar assertions: the
-# `vector` container's env and resources in kafka.yaml, and the rolegroup ConfigMap's `vector.yaml`
-# in vector-config-assert.yaml.
+# `vector` container's env and resources in kafka.yaml. The agent's config is not compared: a wrong
+# source, parse or endpoint stops events of that pod and container from arriving, and
+# `check-log-aggregation` counts each of them. Transport settings such as compression, keepalive
+# and buffering are not part of the claim.
 #
-# The agent config includes the `containerdebug` source, which kafka-operator generates from
-# release-26.11 on, so `check-vector-config` fails against the 26.7.0 Kafka operator.
+# The aggregator counts `containerdebug` events, which kafka-operator ships from release-26.11 on,
+# so `check-log-aggregation` fails against the 26.7.0 Kafka operator.
 dimensions:
   - kafka_version
   # ZooKeeper is only where the brokers register here.
@@ -42,12 +44,6 @@ tasks:
     steps:
       - manifests: kafka.yaml
 
-  - id: check-vector-config
-    needs: [install-kafka]
-    timeout: 1m
-    steps:
-      - manifests: vector-config-assert.yaml
-
   - id: test-helper
     timeout: 5m
     steps:
@@ -66,7 +62,7 @@ tasks:
   # Last, so the checks above ran against live brokers. A controlled shutdown that hangs keeps the
   # pod until its 1800s grace period, and teardown's force delete would hide it.
   - id: shutdown-brokers
-    needs: [check-vector-config, check-log-aggregation]
+    needs: [check-log-aggregation]
     timeout: 5m
     steps:
       - patch:
