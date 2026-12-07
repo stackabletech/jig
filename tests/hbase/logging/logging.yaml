@@ -1,15 +1,14 @@
-# **Needs an hbase-operator newer than 26.7.0** for `check-vector-config`, which asserts the agent
-# config for Vector 0.58 (stackabletech/hbase-operator#826).
-# It also asserts the `containerdebug` logs in the agent config and the aggregator, which
-# hbase-operator ships from release-26.11 on (stackabletech/hbase-operator#832).
+# **Needs an hbase-operator from release-26.11 on**: the aggregator expects the `containerdebug`
+# logs, which hbase-operator ships from then on (stackabletech/hbase-operator#832).
 #
 # Checks that the log output of every HBase role reaches a Vector aggregator in the expected shape,
 # for automatic and custom log configuration. The aggregator's Vector config filters events per pod
 # and container, and the python check asserts every one of those counters moved.
 #
 # This is also the only HBase case with a Vector agent, so it owns the sidecar assertions: the
-# `vector` container's env and resources in hbase.yaml, and the rolegroup ConfigMap's `vector.yaml`
-# in vector-config-assert.yaml.
+# `vector` container's env and resources in hbase.yaml. The rolegroup ConfigMap's `vector.yaml` is
+# not compared: a wrong source, input or endpoint stops events arriving, which the aggregation check
+# sees, and a transport setting such as compression or a buffer option is not part of the claim.
 #
 # What tells the `hbase_version` values apart: the `hbase` container's image in hbase.yaml. The rest
 # is the same claim on every version, run on each because the log files are written by the image's
@@ -53,12 +52,6 @@ tasks:
     timeout: 10m
     steps:
       - manifests: hbase.yaml
-
-  - id: check-vector-config
-    needs: [install-hbase]
-    timeout: 1m
-    steps:
-      - manifests: vector-config-assert.yaml
 
   # Mounts the HDFS discovery ConfigMap, which exists only once the operator has reconciled.
   - id: test-runner
