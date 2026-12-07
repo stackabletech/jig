@@ -21,13 +21,11 @@ repos:
       - id: detect-private-key
         exclude: '^tests/secret-operator/(non-sensitive-data/secret\.yaml|ca-rotation/check_cas\.sh)$'
       # The test suites move into the operator repositories, whose hooks check these, so they are
-      # checked here first. tests/spark-k8s is in spark-k8s-operator already.
+      # checked here first.
       - id: check-executables-have-shebangs
         files: '^(tests|examples)/'
-        exclude: '^tests/spark-k8s/'
       - id: check-shebang-scripts-are-executable
         files: '^(tests|examples)/'
-        exclude: '^tests/spark-k8s/'
 
   - repo: https://github.com/adrienverge/yamllint
     rev: 79a6b2b1392eaf49cdd32ac4f14be1a809bbd8f7 # 1.37.1
@@ -59,17 +57,14 @@ repos:
     hooks:
       - id: shellcheck
         args: ["--severity=info"]
-        exclude: '^tests/spark-k8s/'
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: 25bcf95026b96e2dd3c0aec3090c3d6ef6ca2e6c # 0.17.3
     hooks:
       - id: ruff-check
         files: '^(tests|examples)/'
-        exclude: '^tests/spark-k8s/'
       - id: ruff-format
         files: '^(tests|examples)/'
-        exclude: '^tests/spark-k8s/'
 
   - repo: https://github.com/rhysd/actionlint
     rev: 03d0035246f3e81f36aed592ffb4bebf33a03106 # 1.7.7

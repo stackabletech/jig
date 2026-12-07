@@ -57,7 +57,5 @@ unparseable = "unparseable"
 # Asset Administration Shell, the data source of the OPA `aas-user-info` case
 aas = "aas"
 AAS = "AAS"
-# Spark's alternating least squares example, `org.apache.spark.examples.SparkALS`
-ALS = "ALS"
 # openssl's option for a password source
 passin = "passin"
