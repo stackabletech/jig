@@ -1,0 +1,10 @@
+# Both pods mount the volume, but neither carries `serving: "true"`, so the slice lists no endpoint.
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "1"
+    kubernetes.io/service-name: serving
+endpoints: null
