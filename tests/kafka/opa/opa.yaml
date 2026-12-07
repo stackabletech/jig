@@ -100,4 +100,4 @@ tasks:
               roleGroups:
                 default:
                   replicas: 0
-      - manifests: brokers-gone.yaml
+      - manifests: ../three-brokers-gone.yaml
