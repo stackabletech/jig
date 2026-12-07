@@ -1,22 +1,21 @@
-# Ported from commons-operator tests/templates/kuttl/restarter-no-unneeded-restart: a StatefulSet
-# created after the ConfigMaps its pods reference is not restarted, by the restarter's first
-# reconcile or by changes to objects its pods do not reference, and is restarted when one they do
-# reference changes.
+# A StatefulSet created after the ConfigMaps its pods reference is not restarted, by the
+# restarter's first reconcile or by changes to objects its pods do not reference, and is restarted
+# when one they do reference changes.
 #
 # Needs commons-operator 26.3.0 or later, for the mutating webhook that records the ConfigMaps when
 # the StatefulSet is created. Without it the restarter's first reconcile changes the template and
 # `late` fails at generation 1.
 #
-# Upstream asserts `generation: 1` once, at the moment `late` is ready, and checks `early` only for
-# readiness. Here the restarter is shown to have looked before each "did not restart" claim, and the
-# claim is held: its field manager on `late`, `early` rolling for a change made while commons-operator
-# was stopped together with the ones `late` has to ignore, and `late` finally rolling for a change of
-# its own.
+# A `generation: 1` read once, at the moment `late` is ready, would pass before the restarter has
+# looked at all. So the restarter is shown to have looked before each "did not restart" claim, and
+# the claim is held: its field manager on `late`, `early` rolling for a change made while
+# commons-operator was stopped together with the ones `late` has to ignore, and `late` finally
+# rolling for a change of its own.
 #
 # Exclusive, because it stops commons-operator, which every namespace on the cluster depends on.
 #
-# Dropped from upstream: the headless Services, which nothing resolves, and the unpinned nginx
-# image, replaced by the testing-tools image the other suites already pull.
+# The pods run the testing-tools image the other suites already pull, and have no headless Service,
+# because nothing resolves one.
 #
 # Left out: a change to a referenced ConfigMap's labels or annotations alone. It restarts the pods
 # on 26.7.0 and 26.11.0, because the restarter compares resourceVersions, which any metadata

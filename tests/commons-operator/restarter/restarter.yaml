@@ -1,6 +1,6 @@
-# Ported from commons-operator tests/templates/kuttl/restarter: a change to a ConfigMap or Secret
-# that an annotated StatefulSet's pods mount restarts the pods, and a change to one excluded from
-# the restarter, by its own label or by the StatefulSet's annotation, does not.
+# A change to a ConfigMap or Secret that an annotated StatefulSet's pods mount restarts the pods,
+# and a change to one excluded from the restarter, by its own label or by the StatefulSet's
+# annotation, does not.
 #
 # Needs commons-operator 26.11.0 or later. The Secret's 100-character name is the regression check
 # for commons-operator#443: before it, the restarter's mutating webhook built an annotation key
@@ -8,8 +8,7 @@
 # 26.7.0. Against an older operator, run the rest of the case with a short name:
 #   jig run --case restarter --set secret_name=secret-not-ignored
 #
-# Dropped from upstream: the Role with no rules that `00-rbac.yaml.j2` creates off OpenShift, and the
-# unpinned `alpine` image, replaced by the testing-tools image the other suites already pull.
+# The pods run the testing-tools image the other suites already pull.
 #
 # Every change is a `patch:` of `data`. Applying the whole object again would drop the
 # `restarter.stackable.tech/ignore` label it was created with, since jig's apply owns every field it
