@@ -1,5 +1,4 @@
-# Migrated from 00-limit-range.yaml. The MinIO secrets of 10-secrets.yaml.j2 are in ../minio.yaml,
-# which kerberos-s3 applies too.
+# The MinIO secrets are in ../minio.yaml, which kerberos-s3 applies too.
 ---
 apiVersion: v1
 kind: LimitRange

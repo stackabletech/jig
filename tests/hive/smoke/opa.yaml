@@ -1,6 +1,4 @@
-# Migrated from 50-install-opa.yaml.j2, which was a `kubectl apply -f - <<EOF` heredoc inside a
-# script. The only reason for the shell was interpolating $NAMESPACE into a cluster-scoped
-# SecretClass name; jig templates manifests, so the shell disappears and this is a manifest again.
+# The SecretClass is cluster-scoped, so its name has the namespace in it.
 ---
 apiVersion: opa.stackable.tech/v1alpha1
 kind: OpaCluster

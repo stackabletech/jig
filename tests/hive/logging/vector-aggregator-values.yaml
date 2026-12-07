@@ -1,9 +1,8 @@
-# Upstream's hive-vector-aggregator-values.yaml.j2 without the optional forwarding to
-# `VECTOR_AGGREGATOR`, which only Stackable's CI sets.
+# The aggregator, without forwarding to a `VECTOR_AGGREGATOR`.
 #
 # One filter per pod and container.
-# `filteredAutomaticLogConfigMetastorePreparedLogs` is added: upstream mounts the prepared logs but
-# only checks that none of the invalid ones arrive, not that the valid ones do.
+# `filteredAutomaticLogConfigMetastorePreparedLogs` checks that the valid prepared logs arrive, not
+# only that none of the invalid ones do.
 ---
 role: Aggregator
 service:

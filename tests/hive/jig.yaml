@@ -1,5 +1,3 @@
-# Level with stackabletech/hive-operator `tests/` at commit 41201038aa (2026-11-24).
-#
 # `test_metastore.py`, `test-metastore.yaml`, the PostgreSQL and MinIO fixtures and the KDC sit here
 # rather than in a case directory, because more than one case uses each.
 #

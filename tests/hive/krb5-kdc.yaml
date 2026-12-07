@@ -1,5 +1,5 @@
-# A copy of tests/hdfs/krb5-kdc.yaml, with the realm a const. Upstream's KDC pod also runs a `client`
-# container kept alive on a TTY, which nothing in either case execs into, so it is left out.
+# A copy of tests/hdfs/krb5-kdc.yaml, with the realm a const. The KDC pod has no client container:
+# nothing in either case execs into one.
 ---
 apiVersion: v1
 kind: ServiceAccount

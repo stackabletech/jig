@@ -1,9 +1,7 @@
-# Upstream asserts the StatefulSet's `app.kubernetes.io/version` label and `readyReplicas: 1`. The
+# The StatefulSet's `app.kubernetes.io/version` label and `readyReplicas: 1` prove no upgrade: the
 # label is written in the same reconcile that changes the StatefulSet, before any pod is replaced,
 # and `readyReplicas` is 1 before the rotation and after it. The pod's image is what changes, so the
 # pod is asserted, and then readiness, which from that point can only be the new pod's.
-#
-# Upstream's label also ends in `-stackable0.0.0-dev`, so it fails on any released operator.
 apiVersion: v1
 kind: Pod
 metadata:

@@ -1,7 +1,7 @@
-# Everything the operator built for the removed rolegroup has to go. Upstream's 03-errors.yaml lists
-# four objects, and one of them cannot fail: `Service/test-hive-metastore-remove` is a name the
-# operator never creates. A rolegroup gets a `-headless` and a `-metrics` Service, as the surviving
-# `default` rolegroup shows, and both are asserted here.
+# Everything the operator built for the removed rolegroup has to go. A rolegroup gets a `-headless`
+# and a `-metrics` Service, as the surviving `default` rolegroup shows, and both are asserted. There
+# is no `Service/test-hive-metastore-remove`: the operator never creates that name, so its absence
+# could not fail.
 #
 # The rolegroup's listener PersistentVolumeClaim stays behind. It comes from the StatefulSet's volume
 # claim templates, which Kubernetes retains by default, so it is not asserted either way.

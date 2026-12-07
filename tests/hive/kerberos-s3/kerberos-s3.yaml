@@ -1,5 +1,5 @@
-# Ported from hive-operator tests/templates/kuttl/kerberos-s3: a metastore with Kerberos, keeping a
-# table in MinIO, reached by a client authenticating as `access-hive`.
+# A metastore with Kerberos, keeping a table in MinIO, reached by a client authenticating as
+# `access-hive`.
 #
 # The claims: a client with a ticket creates a database and two tables, one in the metastore's local
 # warehouse and one in the `hive` bucket, and reads them back; the metastore makes the bucket's table
@@ -7,8 +7,8 @@
 #
 # Needs Hive 4.2.1, which SDP 26.11 is the first release to ship.
 #
-# Not upstream's:
-# - The table directory is looked for in MinIO itself. Upstream stops at the metastore's answer.
+# Also checked:
+# - The table directory is looked for in MinIO itself, not only in the metastore's answer.
 # - The location each table is read back with has to be the one it was created with.
 #
 # Not checked: that a client without a ticket is refused. test_metastore_kerberos.py says why it
@@ -16,10 +16,9 @@
 #
 # Nothing writes rows: that needs a query engine, and the metastore is the thing under test.
 #
-# Upstream's `access-hive` Job is a pod that stays, so its check can be rerun. Upstream's
-# ServiceAccount and Role grant only OpenShift's privileged SCC to it and are left out; the KDC has
-# its own. Upstream's `s3-credentials-class` SecretClass and the label pointing MinIO's root Secret at
-# it are left out, as in `smoke`: nothing uses either.
+# The Hive client is a pod that stays, so its check can be rerun. It needs no OpenShift SCC. The KDC
+# has its own ServiceAccount. There is no SecretClass for MinIO's root credentials, as in `smoke`:
+# nothing would use it.
 #
 # What tells each dimension's values apart:
 # - hive_version: every check runs against that version's metastore. No check reads the version back.

@@ -1,9 +1,7 @@
-# Migrated from 60-assert.yaml.j2 (576 lines), 61-assert.yaml (six yq one-liners) and 62-assert.yaml.
 #
-# Upstream's version is a near-complete StatefulSet spec (340 lines of it) pasted from a live
-# cluster. Same characterisation-test problem as Trino's 14-assert, and the same answer: assert the
-# claims, not the shape. What is here is what the operator *decided*, and every line distinguishes
-# a value from a value it could have had.
+# The claims, not the shape: what is here is what the operator *decided*, and every line
+# distinguishes a value from a value it could have had. A whole StatefulSet spec would fail on
+# every change nobody cares about.
 ---
 # Two Services, and both matter: the metastore is reached through the cluster Service *and* the
 # headless one, and `test_metastore.py` connects over each in turn. A listener that published only
@@ -47,10 +45,9 @@ spec:
   template:
     spec:
       containers:
-        # `envOverrides`, which upstream checks with three `kubectl get sts | yq -e` one-liners.
-        # Declared here instead, on the object whose shape it is. The claim is three-part and the
-        # third is the one the greps never made: the role value is *not* what arrives when a
-        # rolegroup overrides it.
+        # `envOverrides`, declared on the object whose shape it is. The claim is three-part, and the
+        # third is the easy one to miss: the role value is *not* what arrives when a rolegroup
+        # overrides it.
         - name: hive
           env:
             - name: COMMON_VAR
@@ -78,7 +75,7 @@ metadata:
   labels:
     jig.stackable.tech/assertion: match
 ---
-# `configOverrides`, upstream's four `yq -p=xml | select(.name == X) | .value | grep -qx` pipelines.
+# `configOverrides`.
 #
 # The claim is a *pairing* (the property named `common-var` has the value `group-value`) so the
 # assertion selects each property and states its value. One document for all four, because they are

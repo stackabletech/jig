@@ -1,5 +1,3 @@
-# Migrated from hive-operator tests/templates/kuttl/resources.
-#
 # The claim: a resource setting can arrive three ways, the role's config, a rolegroup override of
 # it, and a Kubernetes podOverride, and each one lands where it should without leaking into the
 # others. Then the operator's heap arithmetic has to follow the memory limit it ended up with.
@@ -19,7 +17,7 @@ consts:
     - {name: resources-from-pod-overrides, cpu_min: 500m, cpu_max: 3100m, memory: 4Gi, heap: 3276}
 
 dimensions:
-  # Every version, as upstream does. The operator computes the same for each, but whether
+  # Every version. The operator computes the same for each, but whether
   # HADOOP_HEAPSIZE becomes -Xmx is up to each version's start scripts, which `check-heap` reads.
   - hive_version
 

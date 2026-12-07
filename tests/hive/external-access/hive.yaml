@@ -1,5 +1,4 @@
-# Upstream also creates a `hive-credentials` Secret, which nothing reads with Derby, and ships a
-# PostgreSQL values file it never installs; both are left out.
+# Derby keeps the metastore's data, so there are no database credentials and no PostgreSQL.
 apiVersion: hive.stackable.tech/v1alpha1
 kind: HiveCluster
 metadata:
@@ -76,7 +75,7 @@ metadata:
 spec:
   type: ClusterIP
 ---
-# Upstream's other two Services, both of the operator's own making and not the Listener's.
+# The other two Services, both of the operator's own making and not the Listener's.
 apiVersion: v1
 kind: Service
 metadata:

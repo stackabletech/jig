@@ -1,12 +1,11 @@
-# Ported from hive-operator tests/templates/kuttl/external-access: a metastore whose role names a
-# ListenerClass of its own is exposed the way that class says.
+# A metastore whose role names a ListenerClass of its own is exposed the way that class says.
 #
 # Needs Hive 4.2.1, which SDP 26.11 is the first release to ship.
 #
 # Also checked: the Listener's class, the annotation only this case's class sets, and a metastore
-# client creating and reading a table through the address the Listener publishes. Upstream stops at
-# the Services' type, ClusterIP, which the stock `cluster-internal` class the operator falls back to
-# gives as well (20-assert.yaml:32), so it passes with an operator that ignores `listenerClass`.
+# client creating and reading a table through the address the Listener publishes. The Services'
+# type alone, ClusterIP, is what the stock `cluster-internal` class the operator falls back to gives
+# as well, so it would pass with an operator that ignores `listenerClass`.
 #
 # What tells each dimension's values apart:
 # - hive_version: the client runs against that version's metastore. No check reads the version back.

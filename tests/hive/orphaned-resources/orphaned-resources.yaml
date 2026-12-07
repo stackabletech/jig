@@ -1,5 +1,3 @@
-# Migrated from hive-operator tests/templates/kuttl/orphaned-resources.
-#
 # The claim: removing a rolegroup from a HiveCluster removes everything the operator created for it
 # and leaves the other rolegroup alone, and a rolegroup swapped for a new one takes over the role's
 # Listener.
@@ -56,9 +54,9 @@ tasks:
                   replicas: 1
       - manifests: default-replaced.yaml
 
-  # Not upstream, which asserts only that the role's Service `test-hive-metastore` exists. It is
-  # derived from the role's Listener, which no rolegroup change touches, so it exists whether or not
-  # anything answers behind it.
+  # The role's Service `test-hive-metastore` existing proves nothing: it is derived from the role's
+  # Listener, which no rolegroup change touches, so it exists whether or not anything answers
+  # behind it.
   - id: check-metastore
     needs: [replace-rolegroup, install-test-metastore]
     timeout: 5m

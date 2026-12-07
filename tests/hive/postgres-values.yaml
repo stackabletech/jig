@@ -15,8 +15,7 @@ metrics:
 primary:
   extendedConfiguration: |
     password_encryption=md5
-  # Upstream branches this on its `openshift` dimension. jig detects OpenShift, so the branch reads
-  # as the fact it is rather than as a value someone has to remember to pin.
+  # Branched on the detected `openshift` fact, so nobody has to remember to pin a value.
   podSecurityContext:
     enabled: {{ not facts.cluster.openshift }}
   containerSecurityContext: {enabled: false}

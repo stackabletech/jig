@@ -1,4 +1,4 @@
-# Migrated from 01-install-hive-vector-aggregator.yaml. The discovery ConfigMap the metastore points
+# The discovery ConfigMap the metastore points
 # its Vector agent at. The aggregator itself is the `helm:` step beside it.
 apiVersion: v1
 kind: ConfigMap

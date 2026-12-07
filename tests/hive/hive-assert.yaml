@@ -1,5 +1,5 @@
-# What upstream's 60-assert checks of a Kerberized metastore in both `kerberos-hdfs` and `kerberos-s3`:
-# the operator's default resources and grace period, a ready pod, and its PodDisruptionBudget.
+# A Kerberized metastore in both `kerberos-hdfs` and `kerberos-s3`: the operator's default
+# resources and grace period, a ready pod, and its PodDisruptionBudget.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

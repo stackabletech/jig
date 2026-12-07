@@ -1,5 +1,3 @@
-# Migrated from hive-operator tests/templates/kuttl/logging.
-#
 # Checks that every container of two metastore rolegroups ships its log output to a Vector
 # aggregator, one rolegroup with automatic and one with custom log configuration. The aggregator's
 # config filters events per pod and container, and `test_log_aggregation.py` fails on any filter
@@ -12,11 +10,8 @@
 # (stackabletech/hive-operator#790), so against 26.7.0 the containerdebug filters stay empty. Hive
 # 4.2.1 has no 26.7.0 image either.
 #
-# Left out of upstream:
-# - `00-install-vector-aggregator-discovery-configmap.yaml.j2` and the aggregator's forwarding sink
-#   only exist when Stackable's CI sets `VECTOR_AGGREGATOR`. Nothing here sets it.
-# - The `hive-test-runner` StatefulSet with `stdin`/`tty` and a `kubectl cp` of the script: jig's
-#   `program:` runs the script in a pod without copying it.
+# The aggregator does not forward to a `VECTOR_AGGREGATOR`. `program:` runs the check script in a
+# pod without copying it there first.
 dimensions:
   - hive_version
 

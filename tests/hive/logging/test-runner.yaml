@@ -1,4 +1,4 @@
-# Migrated from 05-install-hive-test-runner.yaml. Has `grpcurl`, which test_log_aggregation.py calls.
+# Has `grpcurl`, which test_log_aggregation.py calls.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

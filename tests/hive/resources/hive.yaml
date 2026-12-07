@@ -73,9 +73,9 @@ spec:
               $jig/exact: true
               cpu: "{{ row.cpu_max }}"
               memory: {{ row.memory }}
-          # The heap the operator derives from the memory limit, in MiB. Upstream reads it with
-          # `yq` for two of the three rolegroups; the third is the one that would catch a
-          # podOverride on cpu leaking into the memory calculation.
+          # The heap the operator derives from the memory limit, in MiB, for all three rolegroups.
+          # The third is the one that would catch a podOverride on cpu leaking into the memory
+          # calculation.
           env:
             - name: HADOOP_HEAPSIZE
               value: "{{ row.heap }}"

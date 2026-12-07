@@ -1,5 +1,3 @@
-# Migrated from hive-operator tests/templates/kuttl/upgrade.
-#
 # The claim: changing `productVersion` replaces the metastore with the new version, the schema in
 # PostgreSQL is upgraded in place, and a table created before the upgrade is still there after it.
 #
@@ -7,8 +5,7 @@
 # 26.7.0 image of 4.2.0 fails the metastore check on `get_table` (stackabletech/hive-operator#766).
 consts:
   # The version the cluster starts on. The one it upgrades to is the `hive_version` dimension's
-  # newest. Upstream has two dimensions for this, `hive-old` and `hive-new`; a case can select only
-  # `last` from a dimension, so the old side is a const.
+  # newest. A case can select only `last` from a dimension, so the old side is a const.
   upgrade_from: "3.1.3"
 
 dimensions:
@@ -44,7 +41,7 @@ tasks:
     steps:
       - manifests: hive.yaml
 
-  # Not upstream, which checks only the version label and readiness on either side of the upgrade.
+  # A table that crosses the upgrade: the version label and readiness alone show no data survived.
   - id: create-table
     needs: [install-hive, install-test-metastore]
     timeout: 5m

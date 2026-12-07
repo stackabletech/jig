@@ -1,4 +1,4 @@
-# As upstream: a limit at most five times the request for cpu, and equal to it for memory. A
+# A limit at most five times the request for cpu, and equal to it for memory. A
 # container the operator gives a lower request or a higher limit is rejected at admission, so its
 # pod never appears.
 apiVersion: v1

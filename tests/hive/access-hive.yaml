@@ -1,6 +1,6 @@
 # The metastore's client in `kerberos-hdfs` and `kerberos-s3`: a Hive Thrift client with a keytab for
-# `access-hive/access-hive.<namespace>.svc.cluster.local`. Upstream runs it as a Job, once; a pod that
-# stays lets a failed check be rerun and read.
+# `access-hive/access-hive.<namespace>.svc.cluster.local`. A pod that stays, so a failed check can
+# be rerun and read.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

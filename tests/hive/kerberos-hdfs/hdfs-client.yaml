@@ -1,5 +1,5 @@
-# Upstream's `access-hdfs` Job, as a pod that stays, so it can also look at what the metastore left in
-# HDFS. Its image is read from the datanode StatefulSet, as upstream's Job takes the cluster's version.
+# An HDFS client as a pod that stays, so it can also look at what the metastore left in HDFS. Its
+# image is read from the datanode StatefulSet, so it runs the cluster's version.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

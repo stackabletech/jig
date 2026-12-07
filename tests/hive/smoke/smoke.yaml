@@ -1,5 +1,3 @@
-# Migrated from hive-operator tests/templates/kuttl/smoke.
-#
 # **Needs a hive-operator and Hive images newer than 26.7.0.** `test_metastore.py` makes two claims
 # that release does not meet, and a failure of either is a true statement about it, not a broken
 # port:
@@ -82,8 +80,7 @@ tasks:
     steps:
       - manifests: ../test-metastore.yaml
 
-  # Upstream copies both scripts in with `kubectl cp` as their own step, then execs them from an
-  # assert. `program:` is both halves.
+  # `program:` copies each script into the pod and runs it.
   - id: check-metastore
     needs: [test-metastore]
     timeout: 10m

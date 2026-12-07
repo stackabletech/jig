@@ -1,5 +1,5 @@
-# Ported from hive-operator tests/templates/kuttl/kerberos-hdfs: a metastore with Kerberos, keeping its
-# tables in a Kerberized HDFS, reached by a client authenticating as `access-hive`.
+# A metastore with Kerberos, keeping its tables in a Kerberized HDFS, reached by a client
+# authenticating as `access-hive`.
 #
 # The claims: a client with a ticket creates a database and two tables and reads them back; the
 # metastore makes each table's directory in HDFS as `access-hive`, whom it impersonates, since its
@@ -8,9 +8,9 @@
 # Needs Hadoop 3.5.0 and ZooKeeper 3.9.6, which SDP 26.11 is the first release to ship together with
 # Hive 4.2.1.
 #
-# Not upstream's:
-# - The directories are looked at in HDFS and have to belong to `access-hive`. Upstream stops at the
-#   metastore's answer, which shows the directory was made, not by whom.
+# Also checked:
+# - The directories are looked at in HDFS and have to belong to `access-hive`. The metastore's
+#   answer alone shows the directory was made, not by whom.
 # - The location each table is read back with has to be the one it was created with.
 #
 # Not checked: that a client without a ticket is refused. test_metastore_kerberos.py says why it
@@ -18,9 +18,8 @@
 #
 # Nothing writes rows: that needs a query engine, and the metastore is the thing under test.
 #
-# Upstream's `access-hdfs` and `access-hive` Jobs are pods that stay, so their checks can be rerun
-# and the second can look at HDFS after the metastore. Upstream's ServiceAccount and Role grant only
-# OpenShift's privileged SCC to them and are left out; the KDC has its own.
+# The HDFS and Hive clients are pods that stay, so their checks can be rerun and the second can
+# look at HDFS after the metastore. They need no OpenShift SCC. The KDC has its own ServiceAccount.
 #
 # What tells each dimension's values apart:
 # - hive_version: every check runs against that version's metastore. No check reads the version back.

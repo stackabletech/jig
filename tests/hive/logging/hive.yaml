@@ -54,7 +54,7 @@ stringData:
   password: hive
 ---
 # Last, so the ConfigMaps and the Secret it reads exist when the operator first writes the
-# StatefulSets (upstream #793).
+# StatefulSets (stackabletech/hive-operator#793).
 apiVersion: hive.stackable.tech/v1alpha1
 kind: HiveCluster
 metadata:
@@ -82,7 +82,7 @@ spec:
             enableVectorAgent: true
             containers:
               hive:
-                # Upstream: at DEBUG, the aggregator receives invalid log events. Kept at INFO.
+                # At DEBUG, the aggregator receives invalid log events.
                 console:
                   level: INFO
                 file:
