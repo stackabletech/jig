@@ -10,8 +10,7 @@
 # batch ingestion is queryable through the router, and its segment is recorded in PostgreSQL. Every
 # request verifies Druid's certificate.
 #
-# The Vector agent is off. The `logging` case asserts the role StatefulSets' Vector container and
-# `vector.yaml`.
+# The Vector agent is off. The `logging` case asserts the role StatefulSets' Vector container.
 #
 # What tells each dimension's values apart:
 # - druid_version: the image in druid-assert.yaml, and the whole case running on it.
