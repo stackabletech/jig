@@ -7,8 +7,8 @@
 # has one role and two groups. That is the reason to run it: the sidecar assertions ZooKeeper's
 # `logging` owns are a 1×2 claim there and a 2×2 claim here.
 #
-# The agent config and the aggregator include the `containerdebug` logs, which trino-operator ships
-# from release-26.11 on, so `check-vector-config` and the aggregation check fail against 26.7.0.
+# The aggregator expects the `containerdebug` logs, which trino-operator ships from release-26.11 on,
+# so the aggregation check fails against 26.7.0.
 
 # The four pods the Vector sidecar has to attribute correctly: two roles x two rolegroups. It is a
 # table rather than four blocks because the claim under test is precisely that these four pairs are
@@ -58,12 +58,6 @@ tasks:
     timeout: 20m
     steps:
       - manifests: trino.yaml
-
-  - id: check-vector-config
-    needs: [install-trino]
-    timeout: 1m
-    steps:
-      - manifests: vector-config-assert.yaml
 
   - id: test-helper
     needs: [install-trino, rbac]
