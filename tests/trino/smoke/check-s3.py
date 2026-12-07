@@ -1,8 +1,9 @@
 #!/usr/bin/env python
-import trino
 import argparse
-import sys
 import re
+import sys
+
+import trino
 
 if not sys.warnoptions:
     import warnings

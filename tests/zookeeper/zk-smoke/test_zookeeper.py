@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 import argparse
-import requests
-import time
 import sys
+import time
+
+import requests
 
 
 def print_request_error_and_sleep(message, err, retry_count):
@@ -26,7 +27,7 @@ def try_get(url):
         except requests.exceptions.RequestException as err:
             print_request_error_and_sleep("Error: ", err, i)
 
-    exit(-1)
+    sys.exit(-1)
 
 
 def check_ruok(hosts):
@@ -53,7 +54,7 @@ def check_ruok(hosts):
                 + str(response)
                 + " - expected {'command': 'ruok', 'error': None} "
             )
-            exit(-1)
+            sys.exit(-1)
 
 
 def metric_value(text, name):
@@ -79,14 +80,14 @@ def check_monitoring(hosts):
 
         if not response.ok:
             print("Error for [" + url + "]: could not access monitoring")
-            exit(-1)
+            sys.exit(-1)
 
         # An exporter that starts but exports nothing is the failure worth catching, and it is
         # indistinguishable from a healthy one by status code alone.
         heap = metric_value(response.text, 'jvm_memory_max_bytes{area="heap"}')
         if heap is None or heap <= 0:
             print("Error for [" + url + "]: no JVM heap metric, got " + str(heap))
-            exit(-1)
+            sys.exit(-1)
 
         # test for the native metrics
         url = host + ":7000/metrics"
@@ -103,10 +104,10 @@ def check_monitoring(hosts):
                     + ", expected "
                     + str(len(hosts))
                 )
-                exit(-1)
+                sys.exit(-1)
         else:
             print("Error for [" + url + "]: could not access monitoring")
-            exit(-1)
+            sys.exit(-1)
 
 
 def check_quorum(hosts):
@@ -129,7 +130,7 @@ def check_quorum(hosts):
                 + "]: no server_stats.server_state in "
                 + str(response)
             )
-            exit(-1)
+            sys.exit(-1)
         states[host] = state
 
     leaders = [host for host, state in states.items() if state == "leader"]
@@ -142,7 +143,7 @@ def check_quorum(hosts):
             + " followers, got "
             + str(states)
         )
-        exit(-1)
+        sys.exit(-1)
 
 
 if __name__ == "__main__":

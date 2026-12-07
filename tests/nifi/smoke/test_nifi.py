@@ -1,8 +1,10 @@
 #!/usr/bin/env python
-import requests
-import json
 import argparse
+import json
+import sys
 from time import sleep
+
+import requests
 
 # The requests verify the certificate, so they also check the certificate of the node's own API
 # for its headless DNS name.
@@ -24,7 +26,7 @@ def get_token(nifi_host, username, password):
         return "Bearer " + nifi_token
     else:
         print(f"Failed to get token: {response.status_code}: {response.content}")
-        exit(-1)
+        sys.exit(-1)
 
 
 if __name__ == "__main__":
@@ -74,10 +76,10 @@ if __name__ == "__main__":
                         connected = False
                 if connected:
                     print("Test succeeded!")
-                    exit(0)
+                    sys.exit(0)
             print("Retrying...")
         x = x + 1
         sleep(10)
 
     print("Test failed")
-    exit(-1)
+    sys.exit(-1)

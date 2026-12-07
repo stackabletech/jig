@@ -1,7 +1,8 @@
 #!/usr/bin/env python
-import trino
 import argparse
 import sys
+
+import trino
 
 if not sys.warnoptions:
     import warnings
@@ -63,6 +64,6 @@ if __name__ == "__main__":
             + str(active_workers)
             + "]"
         )
-        exit(-1)
+        sys.exit(-1)
 
     print("Test check-active-workers.py succeeded!")

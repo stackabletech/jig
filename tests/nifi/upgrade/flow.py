@@ -3,21 +3,21 @@
 # it left queued, as the only line on stdout, for the step's `bind:`. `check <count>` fails unless
 # the same process group still has exactly that many queued, without running anything.
 
-import nipyapi
-from nipyapi.canvas import (
-    get_root_pg_id,
-    schedule_process_group,
-    list_all_controllers,
-    schedule_controller,
-    recurse_flow,
-)
-from nipyapi.security import service_login
-from nipyapi.nifi.api_client import ApiClient
-
 import os
 import sys
 import time
+
+import nipyapi
 import urllib3
+from nipyapi.canvas import (
+    get_root_pg_id,
+    list_all_controllers,
+    recurse_flow,
+    schedule_controller,
+    schedule_process_group,
+)
+from nipyapi.nifi.api_client import ApiClient
+from nipyapi.security import service_login
 
 ENDPOINT = f"https://test-nifi-node-default-0.test-nifi-node-default-headless.{os.environ['NAMESPACE']}.svc.cluster.local:8443"
 USERNAME = "admin"

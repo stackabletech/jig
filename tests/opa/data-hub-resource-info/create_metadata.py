@@ -137,8 +137,8 @@ def gms_healthy():
 
 def data_product_edge_indexed(asset_urn):
     query = (
-        '{ entity(urn: "%s") { relationships(input: {types: ["DataProductContains"], '
-        "direction: INCOMING, count: 10}) { total } } }" % asset_urn
+        f'{{ entity(urn: "{asset_urn}") {{ relationships(input: {{types: ["DataProductContains"], '
+        "direction: INCOMING, count: 10}) { total } } }"
     )
     resp = SESSION.post(f"{GMS}/api/graphql", json={"query": query}, timeout=20)
     if not resp.ok:
@@ -315,7 +315,11 @@ def main():
     print("==> Waiting for data-product membership edges to index")
     for pid, (_, _, _, tables) in DATA_PRODUCTS.items():
         probe = dataset(tables[0])
-        wait_for(f"{pid} edge", lambda: data_product_edge_indexed(probe), attempts=24)
+        wait_for(
+            f"{pid} edge",
+            lambda probe=probe: data_product_edge_indexed(probe),
+            attempts=24,
+        )
 
     print(
         "==> Successfully created all DataHub users, groups, tags, domains, data products"

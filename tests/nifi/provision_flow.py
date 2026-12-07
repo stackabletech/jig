@@ -68,7 +68,8 @@ for _ in range(10):
         try:
             schedule_controller(controller, scheduled=True)
             print(f"enabled {controller.component.name}")
-        except Exception as e:  # a dependency not enabled yet; the next round retries
+        # A dependency not enabled yet. The next round retries.
+        except Exception as e:  # noqa: BLE001
             print(f"not yet enabled {controller.component.name}: {e}")
     time.sleep(3)
 else:

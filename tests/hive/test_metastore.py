@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
+import argparse
+import sys
+
 from hive_metastore_client import HiveMetastoreClient
 from hive_metastore_client.builders import (
-    DatabaseBuilder,
     ColumnBuilder,
+    DatabaseBuilder,
     SerDeInfoBuilder,
     StorageDescriptorBuilder,
     TableBuilder,
 )
 from thrift_files.libraries.thrift_hive_metastore_client.ttypes import (
-    FieldSchema,
     AlreadyExistsException,
+    FieldSchema,
     GetTableRequest,
     UnknownDBException,
     UnknownTableException,
 )
-import argparse
 
 
 def table(db_name, table_name, location):
@@ -58,13 +60,13 @@ def check_table(hive_client, db_name, table_name, location, label, create=True):
         schema = hive_client.get_schema(db_name=db_name, table_name=table_name)
     except (UnknownDBException, UnknownTableException):
         print(f"[ERROR]: Table {db_name}.{table_name} does not exist")
-        exit(-1)
+        sys.exit(-1)
     expected = [FieldSchema(name="id", type="string", comment="col comment")]
     if schema != expected:
         print(
             f"[ERROR]: Received {label} schema {schema} - expected schema: {expected}"
         )
-        exit(-1)
+        sys.exit(-1)
 
     return hive_client.get_table_req(
         GetTableRequest(dbName=db_name, tblName=table_name)
@@ -83,7 +85,7 @@ def check_legacy_get_table(hive_client, db_name, table_name):
         print(
             f"[ERROR]: Legacy get_table returned table {legacy.tableName} - expected {table_name}"
         )
-        exit(-1)
+        sys.exit(-1)
 
     legacy_tables = hive_client.get_table_objects_by_name(
         dbname=db_name, tbl_names=[table_name]
@@ -93,7 +95,7 @@ def check_legacy_get_table(hive_client, db_name, table_name):
             f"[ERROR]: Legacy get_table_objects_by_name returned "
             f"{[t.tableName for t in legacy_tables]} - expected {[table_name]}"
         )
-        exit(-1)
+        sys.exit(-1)
 
     print("[INFO]: Metastore serves the legacy get_table Thrift methods")
 
@@ -151,7 +153,7 @@ if __name__ == "__main__":
 
         if args["local_only"]:
             print("[SUCCESS] Test finished successfully!")
-            exit(0)
+            sys.exit(0)
 
         # S3 access
         check_table(
@@ -182,7 +184,7 @@ if __name__ == "__main__":
                 f"[ERROR]: Expected the stored location to keep the s3:// scheme, "
                 f"got {s3_scheme_location}"
             )
-            exit(-1)
+            sys.exit(-1)
 
         # Removed test, because it failed against Hive 3.1.3. We do not know if the behavior of the Hive metastore changed or we made a mistake. We improved the Trino tests to do more stuff with S3 (e.g. writing tables) which passed,
         # so we are confident that the removal of this test is ok
@@ -201,4 +203,4 @@ if __name__ == "__main__":
         #        exit(-1)
 
         print("[SUCCESS] Test finished successfully!")
-        exit(0)
+        sys.exit(0)

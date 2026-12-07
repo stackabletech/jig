@@ -1,12 +1,11 @@
 #!/usr/bin/env python
 import argparse
+from datetime import UTC, datetime
+
 import pytest
 import trino
-
-from datetime import datetime, UTC
-from trino.exceptions import TrinoUserError
-
 import urllib3
+from trino.exceptions import TrinoUserError
 
 urllib3.disable_warnings()
 
@@ -495,7 +494,7 @@ class TestOpa:
                     print(result)
                     assert result == test["expected"]
 
-            print("")
+            print()
 
     @staticmethod
     def log(user, query):
@@ -511,7 +510,7 @@ class TestOpa:
     @staticmethod
     def get_connection(username, password, namespace, impersonation=None):
         connection = trino.dbapi.connect(
-            host="trino-coordinator.{0}.svc.cluster.local".format(namespace),
+            host=f"trino-coordinator.{namespace}.svc.cluster.local",
             port=8443,
             user=impersonation if impersonation is not None else username,
             http_scheme="https",

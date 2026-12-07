@@ -34,6 +34,7 @@ USER_PASSWORD = "upgrade-test-password"
 logging.basicConfig(
     level="INFO", format="%(asctime)s %(levelname)s: %(message)s", stream=sys.stdout
 )
+log = logging.getLogger(__name__)
 
 
 def login(username, password):
@@ -78,10 +79,10 @@ def ensure(session, endpoint, attribute, value, payload):
     """Create an object unless an object with the same attribute value exists."""
     existing = find_by(session, endpoint, attribute, value)
     if existing:
-        logging.info("[%s] with %s=%s already exists", endpoint, attribute, value)
+        log.info("[%s] with %s=%s already exists", endpoint, attribute, value)
         return existing["id"]
     object_id = create(session, endpoint, payload)
-    logging.info("Created [%s] with %s=%s", endpoint, attribute, value)
+    log.info("Created [%s] with %s=%s", endpoint, attribute, value)
     return object_id
 
 
@@ -183,7 +184,7 @@ def verify():
     assert response.status_code == 200, f"Chart data query failed: {response.text}"
     data = response.json()["result"][0]["data"]
     assert data, "Chart data query returned no rows."
-    logging.info("Chart data query returned %d rows", len(data))
+    log.info("Chart data query returned %d rows", len(data))
 
     chart = find_by(session, "chart", "slice_name", CHART_NAME)
     assert chart, f"Chart [{CHART_NAME}] not found after upgrade."
@@ -222,7 +223,7 @@ def verify():
     response = user_session.get(f"{BASE_URL}/api/v1/me/")
     assert response.status_code == 200, f"Fetching own user failed: {response.text}"
 
-    logging.info("All seeded objects survived the upgrade.")
+    log.info("All seeded objects survived the upgrade.")
 
 
 if __name__ == "__main__":
