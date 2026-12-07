@@ -13,10 +13,10 @@
 #   passes for a URN DataHub never heard of, since the fetcher answers both with an empty record.
 # - `test-opa-bad-token` gets a token GMS did not sign, and its fetcher has to answer that GMS
 #   refused it. A GMS without authentication would pass a check of the right token alone.
-# - The ingestion Jobs read the `tls` SecretClass's CA as PEM, so they need no init container
-#   running as root to extract it from the PKCS12 store.
-# - The Trino, Kafka and Superset versions, and the charts', are consts here, not one-value
-#   dimensions, since nothing tells versions apart.
+#
+# The ingestion Jobs read the `tls` SecretClass's CA as PEM, so they need no init container running
+# as root to extract it from the PKCS12 store. The Trino, Kafka and Superset versions, and the
+# charts', are consts here, not one-value dimensions, since nothing tells versions apart.
 #
 # The PAT the fetcher and the ingestion use is minted at run time, so it becomes a Secret through
 # shell.

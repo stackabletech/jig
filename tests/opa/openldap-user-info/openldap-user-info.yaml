@@ -10,8 +10,9 @@
 #   OPA, the lookup is undefined, which an unreachable OpenLDAP gives as well.
 # - `test-opa-wrong-ca` verifies the server certificate against a CA that did not sign it and has
 #   to be refused for it, so the TLS clusters cannot pass with verification off.
-# - The OpaClusters are one table, `consts.clusters`, so how they differ is in one place. They set
-#   no podOverrides for pull policies or debug logging: nothing would assert them.
+#
+# The OpaClusters are one table, `consts.clusters`, so how they differ is in one place. They set no
+# podOverrides for pull policies or debug logging: nothing would assert them.
 #
 # The Vector agent is off. The `logging` case covers it.
 consts:
