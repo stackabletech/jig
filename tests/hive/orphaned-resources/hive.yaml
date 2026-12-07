@@ -46,3 +46,66 @@ metadata:
 status:
   readyReplicas: 1
   replicas: 1
+---
+#
+# Every object the two `absent` files assert gone, shown here first, so a name the operator never
+# creates fails the case instead of passing as absent.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-hive-metastore-remove-0
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: Running
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-hive-metastore-remove
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-hive-metastore-remove-headless
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-hive-metastore-remove-metrics
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-hive-metastore-default-0
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: Running
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-hive-metastore-default
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-hive-metastore-default-headless
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-hive-metastore-default-metrics
+  labels:
+    jig.stackable.tech/assertion: match

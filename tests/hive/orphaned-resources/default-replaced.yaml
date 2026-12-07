@@ -1,5 +1,5 @@
-# Its 04-errors names `Service/test-hive-metastore-default`, which the operator never creates; the
-# rolegroup's two Services are asserted instead.
+# The `newrolegroup` objects exist, and every object of the replaced `default` rolegroup, its
+# `-headless` and `-metrics` Services included, is gone.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
