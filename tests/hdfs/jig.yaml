@@ -1,5 +1,3 @@
-# Level with stackabletech/hdfs-operator `tests/` at commit b803bc33c3 (2026-11-24).
-#
 # `webhdfs.py` and `test-runner.yaml` sit here rather than in `smoke/` because `cluster-operation`
 # uses them too. `zookeeper.yaml`, the KDC, its SecretClass and the Kerberos client sit here because
 # more than one case uses each.

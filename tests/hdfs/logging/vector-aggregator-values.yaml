@@ -136,7 +136,7 @@ customConfig:
         .pod == "test-hdfs-automatic-log-namenode-default-0" &&
         .container == "format-zookeeper" &&
         .file == "container.stderr.log"
-    # None for namenode-1's format-zookeeper, which upstream filters for. The operator's
+    # No filter for namenode-1's format-zookeeper. The operator's
     # `bash_capture_shell_helper` sends output to background `tee` processes and never waits for
     # them, and on any pod but the first that script is a few lines and an exit, so the container
     # can finish before either file gets a line. The other init containers run Hadoop commands

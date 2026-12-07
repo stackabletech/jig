@@ -1,5 +1,5 @@
-# Ported from hdfs-operator tests/templates/kuttl/kerberos: HDFS with Kerberos from an in-namespace
-# MIT KDC, OPA authorization, and wire encryption on RPC and data transfer.
+# HDFS with Kerberos from an in-namespace MIT KDC, OPA authorization, and wire encryption on RPC and
+# data transfer.
 #
 # The claims: each user can do what the policy grants and is refused what it does not; the datanodes
 # encrypt block data with Hadoop's native OpenSSL AES/CTR codec; and after every pod has been deleted,
@@ -8,23 +8,21 @@
 # With the 26.7.0 operators, run `--set zookeeper_version=3.9.5,opa_version=1.16.2`: ZooKeeper 3.9.6
 # and OPA 1.20.2 have no 26.7.0 images.
 #
-# Not upstream's:
-# - A refusal has to be the OPA authorizer's. Upstream's `cmd && exit 1` passes on any failure,
-#   a ticket the KDC never issued included.
-# - bob writing `/developers/file-from-bob`, through the policy's `shortUser:` rule, which upstream
-#   declares and never exercises.
+# How it checks:
+# - A refusal has to be the OPA authorizer's. A check that passes on any failure would pass on a
+#   ticket the KDC never issued.
+# - bob writes `/developers/file-from-bob`, through the policy's `shortUser:` rule, so that rule is
+#   exercised.
 # - `check-native-crypto`, on the datanodes only. For AES/CTR, Hadoop picks OpensslAesCtrCryptoCodec
 #   when libcrypto loads and JceAesCtrCryptoCodec when it does not, saying which only at DEBUG. Both
 #   encrypt, so nothing else in the case can tell them apart.
-# - AES/CTR at all. The operator writes the cipher suite under a key Hadoop does not read, so
-#   upstream's block data is encrypted by SASL DIGEST-MD5 and never reaches the AES/CTR codec. The
-#   case sets the right key itself, on the datanodes in hdfs.yaml and on the client in hdfs_as.sh.
-# - The read-back compares contents and the HA state is checked after every round of deletions.
-#   Upstream waits for the `Available` condition and lists the file.
+# - AES/CTR at all. The operator writes the cipher suite under a key Hadoop does not read, so block
+#   data is encrypted by SASL DIGEST-MD5 and never reaches the AES/CTR codec. The case sets the right
+#   key itself, on the datanodes in hdfs.yaml and on the client in hdfs_as.sh.
+# - The read-back compares contents, and the HA state is checked after every round of deletions.
 #
-# Every check runs in one long-lived client pod with a keytab for admin, alice and bob, in place of
-# upstream's two Jobs. Its image is read from the datanode StatefulSet, so `--image hadoop_version=`
-# reaches the client too; upstream's Jobs always pull the `0.0.0-dev` image of the version.
+# Every check runs in one long-lived client pod with a keytab for admin, alice and bob. Its image is
+# read from the datanode StatefulSet, so `--image hadoop_version=` reaches the client too.
 #
 # What tells each dimension's values apart:
 # - hadoop_version: every check runs that version's client against that version's cluster, and
@@ -37,7 +35,7 @@ dimensions:
   - kerberos_realm
 
 consts:
-  # Upstream pins 1.20.2, which has no 26.7.0 image.
+  # OPA 1.20.2 has no 26.7.0 image, see above.
   opa_version: "1.20.2"
 
 tasks:
@@ -145,13 +143,13 @@ tasks:
             exit 1
           fi
 
-  # Upstream's chaos monkey, as in `smoke`: pods deleted under the cluster, first some, then all of
+  # Chaos monkey, as in `smoke`: pods deleted under the cluster, first some, then all of
   # them repeatedly, ZooKeeper included. Each deletion has to be followed by a new pod, so the
   # readiness that follows is not the old pods' status, and after each round the namenodes have to
   # agree on one active and one standby.
   #
-  # Upstream force-deletes, because pods on some providers stay Terminating for a long time. These
-  # deletions are graceful, since `delete:` cannot force.
+  # Pods on some providers stay Terminating for a long time. These deletions are graceful all the
+  # same, since `delete:` cannot force.
   - id: chaos-monkey
     needs: [check-native-crypto]
     timeout: 60m

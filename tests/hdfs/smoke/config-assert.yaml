@@ -1,4 +1,4 @@
-{#- The rolegroup ConfigMaps, exactly, as upstream's snapshot: any change to what the operator renders
+{#- The rolegroup ConfigMaps, exactly: any change to what the operator renders
     fails here. core-site.xml and hdfs-site.xml are the same for every role, apart from the
     configOverride, which journalnodes do not get, and the datanodes' data directories. -#}
 {%- if dimensions.datanode_pvcs == "2hdd-1ssd" %}

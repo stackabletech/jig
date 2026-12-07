@@ -2,8 +2,8 @@
     configures (env and JVM overrides, podOverrides, the ListenerClass, the PVCs) and what nothing
     else in the case would notice being wrong (selector, pod labels, serviceName, podManagementPolicy,
     resources, affinity, grace period, service account, fsGroup, enableServiceLinks). Container
-    scripts, probes and the ConfigMap volumes are left out: upstream snapshots them whole, and when
-    one is wrong the pod does not become ready, which `readyReplicas` already says. -#}
+    scripts, probes and the ConfigMap volumes are left out: when one is wrong the pod does not
+    become ready, which `readyReplicas` already says. -#}
 {%- set datanodes = dimensions.number_of_datanodes | int %}
 {%- for role in consts.roles %}
 ---

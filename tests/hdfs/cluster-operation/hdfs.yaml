@@ -11,7 +11,7 @@ spec:
     pullPolicy: IfNotPresent
   clusterConfig:
     dfsReplication: 1
-    # The ZooKeeper cluster's own discovery ConfigMap, as upstream: no ZookeeperZnode.
+    # The ZooKeeper cluster's own discovery ConfigMap, with no ZookeeperZnode.
     zookeeperConfigMapName: hdfs-zk
   nameNodes:
     configOverrides:

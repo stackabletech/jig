@@ -1,4 +1,4 @@
-{#- Upstream's policy, which the hdfs-operator documentation points to as the representative one, with
+{#- The policy the hdfs-operator documentation points to as the representative one, with
     the principals of one client pod. The rule letting bob write `/developers/file-from-bob` is only the
     `shortUser:` one, so that writing it proves the short name reaches OPA. -#}
 {%- set client = "hdfs-client." ~ namespace ~ ".svc.cluster.local@" ~ dimensions.kerberos_realm %}

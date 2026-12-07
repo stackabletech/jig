@@ -1,4 +1,5 @@
-# Upstream's 04-assert and 04-errors, plus each rolegroup's `-metrics` Service.
+# The new rolegroup's objects, including its `-metrics` Service, and the default rolegroup's, which
+# stays.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

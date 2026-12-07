@@ -3,7 +3,7 @@
 #
 # Profiles one role's first pod through the async-profiler servlet Hadoop serves at `/prof`, and
 # requires the flame graph to hold samples of that JVM serving the `/jmx` requests sent while it ran.
-# A flame graph with no samples is still a 200, which is all upstream asks of it.
+# A flame graph with no samples is still a 200.
 import re
 import sys
 import time
@@ -35,7 +35,7 @@ def main(role, port):
         sys.exit(f"Flame graph path {refresh_path} does not match {expected_path}")
 
     # An idle JVM gives an itimer profile no samples, so the profile is given something to record.
-    # The extra two seconds are upstream's margin for the profiler to write the flame graph.
+    # The extra two seconds are a margin for the profiler to write the flame graph.
     requests_sent = 0
     deadline = time.monotonic() + PROFILING_DURATION_IN_SEC + 2
     while time.monotonic() < deadline:

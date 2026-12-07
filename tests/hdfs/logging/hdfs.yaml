@@ -223,8 +223,7 @@ spec:
                 custom:
                   configMap: hdfs-log-config
 #
-# Readiness, and the Vector sidecar on each rolegroup, which upstream asserts in `smoke` only when
-# run with an aggregator.
+# Readiness, and the Vector sidecar on each rolegroup.
 #
 # `check-log-aggregation` proves events arrive. It cannot see an env var that leaves the agent
 # healthy while shipping unattributable events, or the agent's resources, which nothing exercises.

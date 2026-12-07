@@ -1,5 +1,5 @@
-# Everything the operator built for the removed rolegroup has to go: upstream's 03-errors.yaml, plus
-# the rolegroup's `-metrics` Service, which upstream does not name.
+# Everything the operator built for the removed rolegroup has to go, its `-metrics` Service
+# included.
 #
 # The rolegroup's `data` PersistentVolumeClaim stays behind. It comes from the StatefulSet's volume
 # claim templates, which Kubernetes retains by default, so it is not asserted either way.

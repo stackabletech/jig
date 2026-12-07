@@ -15,7 +15,7 @@ spec:
     dfsReplication: 1
     zookeeperConfigMapName: test-znode
   # One minute rather than the roles' defaults, so the pods of a removed rolegroup and the namespace
-  # at teardown go within the task and cleanup deadlines (upstream #862).
+  # at teardown go within the task and cleanup deadlines (stackabletech/hdfs-operator#862).
   nameNodes:
     config:
       gracefulShutdownTimeout: 1m
