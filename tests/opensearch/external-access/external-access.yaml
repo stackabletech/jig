@@ -15,7 +15,9 @@
 # - Each Listener's class, and an annotation on each class, asserted on its Service. Two of the
 #   classes are NodePorts, as is the stock `external-unstable`, so the Service type alone passes
 #   with a rolegroup falling back to its role's class or to a stock one.
-# - The internal user `admin`. Without security settings, nobody can log in to the cluster.
+#
+# The cluster has the internal user `admin`, since without security settings nobody can log in to
+# it.
 #
 # Requests come from the `checks` pod, so the published address is reached from inside the
 # cluster. It is the node's IP and port a client outside would use; whether the network between such

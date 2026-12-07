@@ -16,10 +16,9 @@
 # - The document read back by `admin`, which shows the write arrived.
 # - The directory checked before OpenSearch depends on it: both users bind over LDAPS with the CA
 #   OpenSearch uses, and only `integrationtest` is in `testgroup`.
-# - The directory is seeded from an LDIF with an explicit `groupOfNames`, on
-#   bitnamilegacy/openldap 2.5 as in the other suites.
 #
-# There is no `kibanaserver` user, which only a Dashboards connection would use, no DEBUG log level,
+# The directory is seeded from an LDIF with an explicit `groupOfNames`, on bitnamilegacy/openldap
+# 2.5 as in the other suites. There is no `kibanaserver` user, which only a Dashboards connection would use, no DEBUG log level,
 # which nothing would read, and no Vector agent.
 #
 # opensearch_version: the whole case runs on it. Nothing reads it back.
