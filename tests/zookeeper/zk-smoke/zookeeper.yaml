@@ -570,6 +570,9 @@ status:
     offset 20. Nothing else in the suite observes the offset, and a broken one would collide the ids.
   - The client port and client authentication the TLS dimensions select, and the auto-purge
     defaults of stackabletech/zookeeper-operator#1068.
+  - Quorum TLS, which the operator turns on whatever the dimensions say: the servers authenticate
+    each other with the quorum keystore and truststore. No other check in the suite sees it.
+  - The JVM's DNS cache TTLs in security.properties.
 #}
 {% set client_tls = dimensions.use_server_tls or dimensions.use_client_auth_tls %}
 {% if client_tls %}{% set port = 2282 %}{% else %}{% set port = 2181 %}{% endif %}
@@ -600,4 +603,14 @@ data:
 {%- endif %}
       - autopurge.purgeInterval=6
       - autopurge.snapRetainCount=3
+      - sslQuorum=true
+      - ssl.quorum.clientAuth=need
+      - ssl.quorum.clientHostnameVerification=false
+      - ssl.quorum.hostnameVerification=true
+      - ssl.quorum.keyStore.location=/stackable/quorum_tls/keystore.p12
+      - ssl.quorum.trustStore.location=/stackable/quorum_tls/truststore.p12
+  security.properties:
+    $jig/lines:
+      - networkaddress.cache.negative.ttl=0
+      - networkaddress.cache.ttl=5
 {% endfor %}
