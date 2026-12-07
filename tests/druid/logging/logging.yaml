@@ -4,8 +4,10 @@
 # **Needs druid-operator 26.11.0 or newer**: the agent config is Vector 0.58's, and the
 # `containerdebug` logs are collected (#894).
 #
-# This is the only Druid case with a Vector agent, so it owns the sidecar assertions: the `vector`
-# container in druid.yaml and the rolegroup ConfigMap's `vector.yaml` in vector-config-assert.yaml.
+# This is the only Druid case with a Vector agent, so it owns the sidecar assertion: the `vector`
+# container in druid.yaml. The agent's `vector.yaml` is not compared: a wrong source, input or
+# endpoint stops events arriving, which `check-log-aggregation` counts per role and container.
+# Transport settings such as compression, keepalive or buffers are not the claim.
 #
 # What would pass with the product broken, and what this case does instead:
 # - A filter for the `druid` container that does not name the file counts an event from the
@@ -55,12 +57,6 @@ tasks:
     timeout: 15m
     steps:
       - manifests: druid.yaml
-
-  - id: check-vector-config
-    needs: [install-druid]
-    timeout: 1m
-    steps:
-      - manifests: vector-config-assert.yaml
 
   - id: checks
     timeout: 5m
