@@ -6,15 +6,16 @@
 #
 # A kubelet cannot be restarted on its own in k3d, so the case switches `requiresRepublish` on in
 # the driver's CSIDriver for ten seconds. That is cluster-wide: every secret volume on the cluster is
-# republished in that window, so run the case on a cluster no other run is using at the time. A jig
-# killed while `republish` runs, or a restore that does not finish within jig's five-second grace
-# after the deadline, leaves it on; switch it back with
+# republished in that window, so the case is exclusive and no other jig run shares the cluster. A
+# jig killed while `republish` runs, or a restore that does not finish within jig's five-second
+# grace after the deadline, leaves it on. Switch it back with
 #   kubectl patch csidriver secrets.stackable.tech --type merge -p '{"spec":{"requiresRepublish":null}}'
 #
 # The mount count is read from the secret-operator CSI node pod on the consumer's node, by
 # csi_node.sh on the machine running jig, because the consumer cannot see the layers above its own.
 # A driver that stacks mounts fails `check-mounts` with about ten, and the layers stay on the node
 # after the namespace is gone, coming off one per kubelet retry.
+exclusive: true
 tasks:
   - id: setup
     timeout: 1m
