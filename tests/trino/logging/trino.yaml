@@ -3,7 +3,7 @@ apiVersion: authentication.stackable.tech/v1alpha1
 kind: AuthenticationClass
 metadata:
   # Suffixed: AuthenticationClass is cluster-scoped, so a fixed name is shared between combinations
-  # running concurrently. Upstream uses `password`, which is fine for kuttl running one at a time.
+  # running concurrently.
   name: trino-logging-auth-{{ namespace }}
 spec:
   provider:
@@ -161,9 +161,9 @@ spec:
   template:
     spec:
 {%- if sidecar.custom %}
-      # What makes this rolegroup *custom*. Nothing upstream distinguishes the two log-config paths:
-      # both produce logs, so both satisfy the aggregator counters, and an operator that ignored
-      # `custom.configMap` entirely and generated a config anyway would pass the whole test.
+      # What makes this rolegroup *custom*. Without it nothing distinguishes the two log-config
+      # paths: both produce logs, so both satisfy the aggregator counters, and an operator that
+      # ignored `custom.configMap` entirely and generated a config anyway would pass the whole test.
       #
       # `volumes` is a list-map keyed on `name` in the Kubernetes schema, so declaring the one
       # volume that matters matches it wherever it sits in the list.

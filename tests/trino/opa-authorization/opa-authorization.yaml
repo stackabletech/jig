@@ -1,15 +1,11 @@
-# Migrated from trino-operator tests/templates/kuttl/opa-authorization at 38cb06fd14 (2026-10-29).
-#
 # The claim: Trino asks OPA for every authorization decision, and the Stackable Trino rules turn the
 # policies in trino_policies.rego into the right answer for each operation, from catalog visibility
 # down to row filters and column masks. check_opa.py holds the queries and the answer expected for
 # each user. The last check stops the cluster, because a worker's graceful shutdown needs OPA to allow
 # it too.
 #
-# Upstream also installs Keycloak and points OPA's user-info fetcher at it, and trino_policies.rego
-# adds each user's Keycloak groups as `extra_groups`. The policies' group rules name only `users`
-# and `banned-group`, which no Keycloak user belongs to, so no decision checked here depends on
-# Keycloak. The port leaves out Keycloak, the fetcher and the `extra_groups` line.
+# There is no Keycloak and no user-info fetcher. The policies' group rules name only `users` and
+# `banned-group`, so no decision checked here would depend on groups a user-info fetcher adds.
 #
 # The TrinoCatalogs are `trino.stackable.tech/v1alpha2`, which trino-operator serves from
 # release-26.11 on, so the case does not run against the 26.7.0 operators.
@@ -24,7 +20,7 @@ tasks:
     steps:
       - manifests: ../setup.yaml
 
-  # Upstream installs MinIO from the Bitnami chart. Garage is the suite's S3 store.
+  # Garage is the suite's S3 store.
   - id: install-garage
     needs: [setup]
     timeout: 10m
@@ -59,7 +55,6 @@ tasks:
 
   - id: install-trino
     needs: [install-hive, install-opa]
-    # Upstream allows 720s.
     timeout: 20m
     steps:
       - manifests: trino.yaml

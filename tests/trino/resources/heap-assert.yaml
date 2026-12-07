@@ -3,10 +3,9 @@
 # and the reason the four rolegroups above are worth having: `resources-from-pod-overrides` only
 # overrode cpu, so its heap has to follow the *role's* 3Gi and not the coordinator's 4Gi.
 #
-# Upstream greps three of these four ConfigMaps for `-Xmx` and never checks `-Xms`. Both are
-# asserted here, since a heap that starts small and grows is a different JVM from one that does not.
-# The fourth, `resources-from-pod-overrides`, is not checked upstream at all: it is the one that
-# would catch a podOverride on cpu leaking into the memory calculation.
+# `-Xmx` and `-Xms` are both asserted, since a heap that starts small and grows is a different JVM
+# from one that does not. All four ConfigMaps are checked, so a podOverride on cpu that leaks into
+# the memory calculation fails on `resources-from-pod-overrides`.
 #
 # Asserting jvm.config exactly is not the alternative: it carries Trino's own recommended arguments,
 # which change with the product, and this case pins the newest version. `$jig/lines` says the one

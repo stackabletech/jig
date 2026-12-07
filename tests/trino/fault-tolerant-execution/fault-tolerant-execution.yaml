@@ -1,6 +1,3 @@
-# Migrated from trino-operator tests/templates/kuttl/fault-tolerant-execution at 38cb06fd14
-# (2026-10-29).
-#
 # The claim: with `clusterConfig.faultTolerantExecution.task`, Trino runs queries under the TASK
 # retry policy and spools the data exchanged between stages to the S3 location.
 #
@@ -16,8 +13,7 @@ tasks:
     steps:
       - manifests: ../setup.yaml
 
-  # Upstream installs MinIO from the Bitnami chart, with a bucket of its own. Garage's one bucket,
-  # under its own prefix, does the same.
+  # Garage's one bucket, under a prefix of its own.
   - id: install-garage
     needs: [setup]
     timeout: 10m

@@ -1,9 +1,8 @@
 {% set tls = dimensions.client_security != "none" %}
 {% if facts.cluster.openshift %}
 ---
-# OpenShift only: the helper needs the privileged SCC. On any other cluster upstream still creates
-# this Role with an empty `rules:` list plus a binding to nothing, which is three objects doing
-# nothing, so here it exists only where it means something.
+# OpenShift only: the helper needs the privileged SCC. On any other cluster the Role would grant
+# nothing.
 kind: Role
 apiVersion: rbac.authorization.k8s.io/v1
 metadata:

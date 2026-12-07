@@ -1,7 +1,6 @@
 # Coordinator-to-worker TLS, as far as the rendered config can show it.
 #
-# Upstream greps the ConfigMap's YAML three times for the *presence* of a key name and never looks
-# at a value. Two of those greps prove less than they appear to:
+# The *presence* of a key name proves less than it appears to:
 #
 #   internal-communication.shared-secret=${ENV:INTERNAL_SECRET}
 #
@@ -14,9 +13,8 @@
 # CA. That is the pair asserted here, and it is what distinguishes internal TLS from server TLS in
 # the rendered config at all.
 #
-# One document where this was three, because a `$jig/regex` matcher replaces the whole value and a
-# value has room for one matcher. The regex it replaces was
-# `(?s).*\ninternal-communication\.https\.keystore\.path=/stackable/internal_tls/keystore\.p12\n.*`.
+# One document, because a `$jig/regex` matcher replaces the whole value and a value has room for one
+# matcher.
 #
 # The shared secret is deliberately not asserted here, by the same rule that chose the six vector
 # env vars: would anything else notice? The operator writes a fixed `${ENV:INTERNAL_SECRET}`

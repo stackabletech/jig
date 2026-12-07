@@ -1,5 +1,3 @@
-# Migrated from trino-operator tests/templates/kuttl/logging.
-#
 # Checks that Trino log output reaches a Vector aggregator in the expected shape, for automatic and
 # custom log configuration, on both roles. The aggregator's Vector config filters events per pod and
 # container, and the python check asserts every one of those counters moved.
@@ -23,7 +21,7 @@ consts:
     - {role: worker, group: custom-log-config, custom: true}
 
 dimensions:
-  # All three versions, matching upstream. Unlike `listener`, cross-version coverage is defensible
+  # All three versions. Unlike `listener`, cross-version coverage is defensible
   # here: what is under test is whether the Vector agent can parse what this Trino version writes,
   # and the log format is a product artefact rather than operator behaviour.
   - trino_version
@@ -56,7 +54,7 @@ tasks:
 
   - id: install-trino
     needs: [install-vector-aggregator, prepared-logs]
-    # Upstream allows 600s. Trino is slow to start and the image is large.
+    # Trino is slow to start and the image is large.
     timeout: 20m
     steps:
       - manifests: trino.yaml

@@ -1,5 +1,3 @@
-# Migrated from trino-operator tests/templates/kuttl/smoke, 10-install-trino.
-#
 # Five catalogs, so the coordinator has something to plan against: hive and iceberg over the
 # metastore, tpch for a query that needs no storage at all, and postgresql twice: once through the
 # dedicated connector and once through `generic`, which is the pair that makes the generic connector

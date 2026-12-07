@@ -68,7 +68,7 @@ data:
       }
     }
 ---
-# A StatefulSet rather than upstream's Deployment, for a pod name `check-lineage` can run in.
+# A StatefulSet rather than a Deployment, for a pod name `check-lineage` can run in.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

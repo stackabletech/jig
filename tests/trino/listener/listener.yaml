@@ -1,24 +1,19 @@
-# Migrated from trino-operator tests/templates/kuttl/listener.
-#
 # The claim: asking for `listenerClass: external-unstable` on the coordinator gets you a coordinator
 # reachable from outside, and leaves every other Service internal.
 #
 # With the 26.7.0 operators, run `--set trino_version=481`: Trino 483 has no 26.7.0 image.
 #
-# Upstream's version never tests the first half. Its check connects to the coordinator by *Service
-# name* from inside the cluster, so the traffic goes over the ClusterIP and never touches the node
-# port: swap the listener class for `cluster-internal` and only the `spec.type` shape assertion
-# notices. Here the client uses the address the Listener published, which is the contract.
+# The client uses the address the Listener published, which is the contract. Connecting by Service
+# name from inside the cluster would go over the ClusterIP and never touch the node port.
 dimensions:
-  # Newest only. Upstream runs this across all three Trino versions; nothing in it distinguishes
-  # them, because a listener class is operator behaviour rather than product behaviour. Cross-version
-  # coverage belongs in `smoke`.
+  # Newest only. Nothing in it distinguishes Trino versions, because a listener class is operator
+  # behaviour rather than product behaviour. Cross-version coverage belongs in `smoke`.
   - trino_version: last
 
 tasks:
 
   - id: install-trino
-    # Upstream allows 600s. Trino is slow to start and the image is large.
+    # Trino is slow to start and the image is large.
     timeout: 20m
     steps:
       - manifests: trino.yaml

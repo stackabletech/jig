@@ -1,12 +1,10 @@
-# Migrated from trino-operator tests/templates/kuttl/cluster-operation.
-#
 # Walks the cluster through running -> stopped -> paused -> running, checking both the CR's own
-# conditions and what actually happened to the StatefulSets: and, unlike upstream, whether Trino
-# still works at the end. Then deletes every object the operator applied and requires each back,
+# conditions and what actually happened to the StatefulSets, and whether Trino still works at the
+# end. Then deletes every object the operator applied and requires each back,
 # which is how a kind the operator applies but does not watch shows up.
 #
-# kuttl re-declared the whole TrinoCluster for each transition. Here the cluster is declared once and
-# each transition is a `patch:` step, so what changes between states is the only thing written down.
+# The cluster is declared once and each transition is a `patch:` step, so what changes between
+# states is the only thing written down.
 dimensions:
   # Newest only: it tests operator behaviour, which does not vary by Trino version.
   - trino_version: last
@@ -14,13 +12,13 @@ dimensions:
 tasks:
 
   - id: install-trino
-    # Upstream allows 1200s. Trino is slow to start and the image is large.
+    # Trino is slow to start and the image is large.
     timeout: 20m
     steps:
       - manifests: trino.yaml
       - manifests: running-assert.yaml
-      # Not upstream's, and the reason the restart below means anything: a ready worker pod is not a
-      # worker that joined the cluster. This is the baseline the same check re-establishes at the end.
+      # The reason the restart below means anything: a ready worker pod is not a worker that joined
+      # the cluster. This is the baseline the same check re-establishes at the end.
       - check: "{{ test_dir }}/check_workers.sh {{ namespace }} 1"
 
   - id: stop-trino
@@ -56,8 +54,7 @@ tasks:
       # `remains:` is the whole reason this task is a test. Zero replicas is *already* true when the
       # assertion is made (the stop before it saw to that) so an ordinary assertion matches on the
       # first poll and passes before the operator could have reacted to `stopped: false` at all. An
-      # operator that ignored `reconciliationPaused` entirely would sail through it. Upstream has
-      # exactly that hole, and so did this file until the window existed.
+      # operator that ignored `reconciliationPaused` entirely would sail through it.
       #
       # Thirty seconds is comfortably longer than the operator's reconcile loop. It catches an
       # operator that scales back up; it samples rather than watches, so it does not catch a blip.

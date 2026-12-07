@@ -1,8 +1,7 @@
 # The same TrinoCluster with the `remove` rolegroups gone from both roles.
 #
-# Upstream expresses this as a partial CR (`roleGroups: {remove: null}`), which relies on kuttl doing
-# a merge patch. jig applies desired state, so the removal *is* this document not mentioning them:
-# server-side apply prunes fields jig previously owned and no longer declares.
+# jig applies desired state, so the removal *is* this document not mentioning them: server-side
+# apply prunes fields jig previously owned and no longer declares.
 ---
 apiVersion: trino.stackable.tech/v1alpha1
 kind: TrinoCluster
@@ -33,12 +32,10 @@ spec:
       default:
         replicas: 1
 #
-# Everything the operator built for the removed rolegroups has to go. Upstream's 2-errors.yaml lists
-# ten objects, and two of them are wrong: it asserts `Service/trino-<role>-remove` is absent, but the
-# operator never creates a Service under that name. The rolegroup Services are `-headless` and
-# `-metrics`: visible on the surviving `default` rolegroup, which has both and no plain-named
-# Service. An absent assertion for a name that never exists passes however broken the operator is, so
-# upstream has two checks that cannot fail. Asserted here under the names actually created.
+# Everything the operator built for the removed rolegroups has to go. The rolegroup Services are
+# `-headless` and `-metrics`: visible on the surviving `default` rolegroup, which has both and no
+# plain-named Service. An absent assertion for a name that never exists passes however broken the
+# operator is, so each object is asserted under the name actually created.
 #
 ---
 apiVersion: apps/v1
@@ -126,7 +123,7 @@ metadata:
     jig.stackable.tech/assertion: absent
 #
 # Also checked: the other rolegroup has to survive. "Ten objects are gone" passes just as well if
-# the operator tore down the whole cluster, and nothing in the kuttl version would have noticed.
+# the operator tore down the whole cluster.
 #
 ---
 apiVersion: apps/v1

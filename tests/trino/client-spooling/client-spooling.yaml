@@ -1,13 +1,11 @@
-# Migrated from trino-operator tests/templates/kuttl/client-spooling.
-#
 # The claim: with `clusterConfig.clientProtocol.spooling` set, Trino hands a large result to the
 # client as segments in the S3 location rather than inline, and the client can read them.
 #
 # The TrinoCatalogs are `trino.stackable.tech/v1alpha2`, which trino-operator serves from
 # release-26.11 on, so the case does not run against the 26.7.0 operators.
 dimensions:
-  # Newest only. Upstream notes the spooling protocol works reliably from Trino 476 on, which every
-  # value in jig.yaml meets, and nothing here tells versions apart.
+  # Newest only. The spooling protocol works reliably from Trino 476 on, which every value in
+  # jig.yaml meets, and nothing here tells versions apart.
   - trino_version: last
 
 tasks:
@@ -16,8 +14,7 @@ tasks:
     steps:
       - manifests: ../setup.yaml
 
-  # Upstream installs MinIO from the Bitnami chart. Garage is what `smoke` already uses, so the case
-  # shares its S3 fixture instead.
+  # Garage is what `smoke` already uses, so the case shares its S3 fixture.
   - id: install-garage
     needs: [setup]
     timeout: 10m
@@ -26,7 +23,7 @@ tasks:
 
   - id: install-trino
     needs: [install-garage]
-    # Upstream allows 600s. Trino is slow to start and the image is large.
+    # Trino is slow to start and the image is large.
     timeout: 20m
     steps:
       - manifests: trino.yaml

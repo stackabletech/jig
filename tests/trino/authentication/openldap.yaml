@@ -1,6 +1,5 @@
 # Two directories, each with one user, so the case can tell the two LDAP AuthenticationClasses
-# apart: a user exists in only one of them. Each is seeded at first start. Upstream starts empty
-# servers and adds the users with `ldapadd` and `ldappasswd` from scripts copied into the pods.
+# apart: a user exists in only one of them. Each is seeded at first start.
 #
 # With LDAP_CUSTOM_LDIF_DIR set the image creates nothing of its own, so the base entry is here too.
 ---

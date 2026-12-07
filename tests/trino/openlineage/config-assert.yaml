@@ -1,5 +1,5 @@
-# What the operator renders from `clusterConfig.lineage`. Upstream greps for six of these lines; the
-# file is deterministic, so it is byte-exact here, and the API key line exists exactly when
+# What the operator renders from `clusterConfig.lineage`. The file is deterministic, so it is
+# byte-exact, and the API key line exists exactly when
 # `credentialsSecretName` is set.
 #
 # Trino reads the event listener file only when `config.properties` names it.

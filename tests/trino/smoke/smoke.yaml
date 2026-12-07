@@ -1,5 +1,3 @@
-# Migrated from trino-operator tests/templates/kuttl/smoke.
-#
 # The big one: six fixtures stand up before Trino does, and the claim is that Trino can plan and
 # execute a query that reaches all the way through them: OPA for authorization, Hive for metadata,
 # HDFS and Garage for storage.
@@ -86,7 +84,7 @@ tasks:
 
   - id: install-trino
     needs: [install-hive, install-opa]
-    # Upstream allows 600s. Trino is slow to start and the image is large.
+    # Trino is slow to start and the image is large.
     timeout: 20m
     steps:
       - manifests: trino.yaml
@@ -104,9 +102,8 @@ tasks:
     steps:
       - manifests: ../test-helper.yaml
 
-  # The four checks upstream copies into the pod with `kubectl cp` and then runs with
-  # `kubectl exec`, two steps and eight shell lines. `program:` is both halves, and the metrics
-  # check is four requests.
+  # The four checks. `program:` copies each script into the pod and runs it, and the metrics check
+  # is four requests.
   #
   # One task rather than four, because they share a deadline and a pod and the interesting failure
   # is "which of these four broke", which the step lines already say.
@@ -153,7 +150,6 @@ tasks:
           headers: {x-trino-user: admin}
           response: {status: 200, body: {$jig/contains: io_airlift_node_name_NodeInfo_StartTime}}
 
-  # Upstream's 30-scale-trino, which was `kubectl patch` in an otherwise declarative file.
   - id: scale-workers
     needs: [check-trino]
     timeout: 10m

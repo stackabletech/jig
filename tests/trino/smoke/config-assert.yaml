@@ -1,16 +1,13 @@
-# Migrated from trino-operator tests/templates/kuttl/smoke/14-assert.yaml.j2, 640 lines of shell
-# that snapshotted every ConfigMap's `.data` into heredocs and diffed them as canonical JSON.
+# The rolegroup ConfigMaps' `.data`. A whole-file snapshot is a review gate rather than a
+# correctness check: it goes red on every *intended* change too, and gets re-blessed by pasting the
+# new version in, which is a habit that eventually blesses a real bug.
 #
-# Upstream's own comment states the intent: "any code change that alters rendered config values will
-# fail these diffs." That is a review gate rather than a correctness check: it goes red on every
-# *intended* change too, and gets re-blessed by pasting the new version in, which is a habit that
-# eventually blesses a real bug.
+# So the assertion splits by file: byte-exact where a file is deterministic, selective where it is
+# not, and every selective one says why. `$jig/exact: true` on each `data` mapping keeps the other
+# half of the gate: a config file the operator starts emitting is a mismatch rather than a silent
+# addition.
 #
-# The port splits by file: byte-exact where a file is deterministic, selective where it is not, and
-# every selective one says why. `$jig/exact: true` on each `data` mapping keeps the other half of
-# the gate: a config file the operator starts emitting is a mismatch rather than a silent addition.
-#
-# Only `jvm.config` ends up selective, so this is closer to upstream's gate than the split suggests.
+# Only `jvm.config` ends up selective.
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -60,10 +57,10 @@ data:
     query.max-execution-time=5s
     query.max-memory=50GB
 
-  # **Selective, and the only file that is.** Upstream branches this on the Trino version, so
-  # byte-exact would mean carrying the version matrix in the assertion, and most of what varies
-  # is Trino's own recommended `-XX:` tuning, which moves with the product and is not this operator's
-  # claim to make.
+  # **Selective, and the only file that is.** It differs between Trino versions, so byte-exact would
+  # mean carrying the version matrix in the assertion, and most of what varies is Trino's own
+  # recommended `-XX:` tuning, which moves with the product and is not this operator's claim to
+  # make.
   #
   # What is asserted is what the operator decided: the heap it computed, and three paths that have to
   # agree with mounts declared elsewhere in the same StatefulSet. `--add-modules` is version-dependent
@@ -92,7 +89,7 @@ data:
 
   # Named after the AuthenticationClass, which this case suffixes with the namespace because an
   # AuthenticationClass is cluster-scoped and two combinations running at once would otherwise
-  # collide on one object. Upstream uses a fixed name and cannot run its matrix in parallel.
+  # collide on one object.
   trino-smoke-auth-{{ namespace }}-password-file-auth.properties: |
     file.password-file=/stackable/users/trino-smoke-auth-{{ namespace }}.db
     password-authenticator.name=file
@@ -171,9 +168,9 @@ data:
 {% for role in ["coordinator", "worker"] %}
 ---
 # The catalog ConfigMaps are byte-identical between the two roles, so they are asserted from one
-# declaration rather than the two 45-line copies upstream carries. Every value here is the wiring
-# this case exists to prove: the metastore Trino talks to, the S3 endpoint behind the hive and
-# iceberg catalogs, and the JDBC URL behind both postgresql catalogs.
+# declaration. Every value here is the wiring this case exists to prove: the metastore Trino talks
+# to, the S3 endpoint behind the hive and iceberg catalogs, and the JDBC URL behind both postgresql
+# catalogs.
 #
 # Byte-exact throughout. `${ENV\:...}` is literal placeholder text the operator writes, not a
 # generated value: the credentials themselves live in env vars and never reach this file.

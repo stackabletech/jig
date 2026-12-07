@@ -7,9 +7,8 @@ metadata:
   name: integration-tests-sa
 {%- if facts.cluster.openshift %}
 ---
-# Only on OpenShift, where the helper needs the privileged SCC. Upstream creates the Role and
-# binding unconditionally with an empty rule list off-cluster, which is a Role that grants nothing
-# bound to a ServiceAccount that needs nothing.
+# Only on OpenShift, where the helper needs the privileged SCC. Off OpenShift a Role would grant
+# nothing to a ServiceAccount that needs nothing.
 kind: Role
 apiVersion: rbac.authorization.k8s.io/v1
 metadata:

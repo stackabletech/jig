@@ -1,13 +1,10 @@
-# Migrated from trino-operator tests/templates/kuttl/tls.
-#
 # The claim: Trino serves what the CR asked it to serve and refuses everything else. Three client
 # modes (plaintext, TLS, TLS with authentication) crossed with coordinator-to-worker TLS.
 #
 # With the 26.7.0 operators, run `--set trino_version=481`: Trino 483 has no 26.7.0 image.
 #
-# Six combinations rather than upstream's eight. `use-authentication` and `use-tls` are one
-# dimension here because authentication does nothing without TLS, so two of upstream's eight are
-# byte-for-byte duplicates of two others; see the comment in jig.yaml.
+# Six combinations. Authentication and TLS are one dimension, `client_security`, because
+# authentication does nothing without TLS. See the comment in jig.yaml.
 dimensions:
   # Newest only: this is about the operator's TLS wiring, which does not vary by Trino version.
   - trino_version: last
@@ -17,22 +14,21 @@ dimensions:
 tasks:
 
   - id: install-trino
-    # Upstream allows 720s. Trino is slow to start and the image is large.
+    # Trino is slow to start and the image is large.
     timeout: 20m
     steps:
       - manifests: trino.yaml
 
-  # Internal TLS is coordinator-to-worker, so nothing a client does can observe it. Upstream checks
-  # it with three greps for the *presence* of config keys, which is the weakest thing the case does:
-  # it never looks at a value and never establishes that the two ever spoke.
+  # Internal TLS is coordinator-to-worker, so nothing a client does can observe it. The rendered
+  # config's values and the workers registering show it.
   - id: check-internal-tls
     needs: [install-trino]
     if: dimensions.use_internal_tls
     timeout: 5m
     steps:
       - manifests: internal-tls-assert.yaml
-      # The behavioural half, and new. A worker that cannot complete the internal TLS handshake
-      # comes up ready and never registers, which is invisible to every assertion upstream makes.
+      # The behavioural half. A worker that cannot complete the internal TLS handshake comes up
+      # ready and never registers, which no assertion on the objects can see.
       - check: "{{ test_dir }}/check_workers.sh {{ namespace }} 1 {{ dimensions.client_security }}"
       # Registration alone passes over plaintext: with internal TLS configured but not required, the
       # workers register over HTTPS and every node still announces an http:// URI, which the
@@ -49,7 +45,7 @@ tasks:
     needs: [test-helper]
     timeout: 5m
     steps:
-      # The cert goes in unconditionally, where upstream gates it on the mode. It is 2KB, the
+      # The cert goes in unconditionally, whatever the mode. It is 2KB, the
       # plaintext combinations simply never open it, and a conditional here would have to be
       # indented inside this block scalar to survive YAML parsing: the scenario file is parsed
       # before anything templates it.
@@ -61,7 +57,6 @@ tasks:
           trino-test-helper-0:/stackable/untrusted-cert.crt
       # `run:`, not `check:`. install-trino already asserted readyReplicas and the helper is up, so
       # there is nothing left to converge on: a refused connection is the answer, not a not-yet.
-      # Upstream retries this to a 300s deadline, which retries a verdict that cannot change.
       - run:
           program: check_tls.py
           pod: trino-test-helper-0

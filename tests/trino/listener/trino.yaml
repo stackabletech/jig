@@ -3,7 +3,7 @@ apiVersion: authentication.stackable.tech/v1alpha1
 kind: AuthenticationClass
 metadata:
   # Suffixed: AuthenticationClass is cluster-scoped, so a fixed name is shared between
-  # combinations running concurrently. Upstream uses `password`.
+  # combinations running concurrently.
   name: trino-listener-auth-{{ namespace }}
 spec:
   provider:

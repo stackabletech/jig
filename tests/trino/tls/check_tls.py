@@ -1,18 +1,13 @@
 #!/usr/bin/env python
 """Check that Trino accepts the connections it should and refuses the ones it should not.
 
-Adapted from trino-operator's `check-tls.py`, with three changes.
+The mode is an argument, so the dimensions are spelled out in one place.
 
-The mode is an argument rather than a JSON file the test templates and copies into the pod, which
-removes a file, a `kubectl cp` and a second place for the dimensions to be spelled out.
+**Plaintext is probed** when TLS is on, because turning on `serverSecretClass` leaves Trino's HTTP
+connector running: measured on a real cluster, `client_security=tls` still answers queries
+unencrypted on 8080. That is reported rather than asserted: see the notes on each mode below.
 
-**Plaintext is probed** when TLS is on. Upstream never tries it, so nothing in the suite notices
-that turning on `serverSecretClass` leaves Trino's HTTP connector running: measured on a real
-cluster, `client_security=tls` still answers queries unencrypted on 8080. That is reported rather
-than asserted: see the notes on each mode below.
-
-And a failure says which check failed and what it expected, rather than raising the generic
-`Exception("Could connect with wrong certificate")` from inside a try block.
+A failure says which check failed and what it expected.
 """
 
 import argparse

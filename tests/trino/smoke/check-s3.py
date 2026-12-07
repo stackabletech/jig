@@ -11,7 +11,7 @@ warnings.simplefilter("ignore")
 
 def get_connection(username, password, coordinator):
     # If you want to debug this locally use
-    # kubectl -n kuttl-test-XXX port-forward svc/trino-coordinator-default 8443
+    # kubectl -n <namespace> port-forward svc/trino-coordinator-default 8443
     # host = '127.0.0.1'
     conn = trino.dbapi.connect(
         host=coordinator,

@@ -1,5 +1,5 @@
-# What the operator renders from `clientProtocol.spooling`. Not upstream's, which asserts readiness
-# only and leaves the configuration to the query and the bucket listing.
+# What the operator renders from `clientProtocol.spooling`. The query and the bucket listing alone
+# would not show where the configuration went wrong.
 #
 # Coordinator and workers have to agree on the spooling location and on the key that signs segment
 # URIs, because workers write segments the coordinator hands out. So both rolegroups get the same

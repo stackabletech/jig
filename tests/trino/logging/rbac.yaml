@@ -1,6 +1,5 @@
 # The test helper runs under its own ServiceAccount so that on OpenShift it can be granted the
-# privileged SCC. ZooKeeper's `logging` has none of this because its upstream has none; Trino's
-# does, and dropping it would quietly delete the OpenShift path rather than migrate it.
+# privileged SCC.
 #
 # The ServiceAccount and binding exist everywhere, since the StatefulSet references the account by
 # name and a missing one leaves the pod unschedulable. Only the rule is OpenShift-specific.

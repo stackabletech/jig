@@ -2,13 +2,11 @@
 # Reach the coordinator through the address its Listener published, and ask it how many workers it
 # has.
 #
-# **This is the check upstream's `listener` case does not make.** Its script connects to
-# `test-trino-coordinator` (the Service name) from inside the cluster, so the traffic goes over
-# the ClusterIP like any other in-cluster call and never touches the node port at all. The case is
-# named for the listener and never uses it: swap `external-unstable` for `cluster-internal` and the
-# only thing that fails is the `spec.type: NodePort` shape assertion.
+# Connecting by Service name from inside the cluster would go over the ClusterIP like any other
+# in-cluster call and never touch the node port, so `cluster-internal` in place of
+# `external-unstable` would fail only the `spec.type: NodePort` shape assertion.
 #
-# Here the address comes from `Listener.status.ingressAddresses`, which is the listener-operator's
+# The address comes from `Listener.status.ingressAddresses`, which is the listener-operator's
 # own published answer to "where is this reachable", and the request is made from a pod that is not
 # the coordinator so it goes out to the node and back through kube-proxy.
 #

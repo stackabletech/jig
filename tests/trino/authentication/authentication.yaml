@@ -1,14 +1,11 @@
-# Migrated from trino-operator tests/templates/kuttl/authentication at 38cb06fd14 (2026-10-29).
-#
 # The claim: a Trino coordinator given five AuthenticationClasses (OpenID Connect, two static
 # password files, two LDAP directories) accepts a user from each, refuses a wrong password, and picks
 # up a user added to or removed from a password file without a restart.
 #
-# Upstream logs in by counting active workers, which a login does not depend on, so each login here
-# runs `SELECT current_user` and checks the user it ran as.
+# Each login runs `SELECT current_user` and checks the user it ran as. Counting active workers would
+# not depend on the login.
 #
-# Upstream checks only logins that succeed, and its removal check passes on any exit code 1 from the
-# query script, which an unreachable coordinator produces too. The refusals here pass on HTTP 401 alone.
+# The refusals pass on HTTP 401 alone, so an unreachable coordinator does not pass them.
 #
 # With the 26.7.0 operators, run `--set trino_version=481`: Trino 483 has no 26.7.0 image.
 dimensions:
@@ -40,7 +37,6 @@ tasks:
 
   - id: install-trino
     needs: [install-openldap, install-keycloak]
-    # Upstream allows 1200s.
     timeout: 20m
     steps:
       - manifests: authentication-classes.yaml
@@ -87,8 +83,7 @@ tasks:
           pod: trino-test-helper-0
           args: ["https://trino-coordinator-default-headless.{{ namespace }}.svc.cluster.local:8443/ui/"]
 
-  # The operator mounts the password file's Secret, and Trino rereads it. Upstream allows 600s for
-  # each change to arrive.
+  # The operator mounts the password file's Secret, and Trino rereads it.
   - id: hot-reload
     needs: [password-logins]
     timeout: 10m

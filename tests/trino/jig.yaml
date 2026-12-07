@@ -1,5 +1,3 @@
-# Level with stackabletech/trino-operator `tests/` at commit 167024d4ac (2026-11-24).
-#
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.trino_version`).
 # Fixture versions the tests do not distinguish. Consts rather than dimensions on purpose: a
 # dimension is something the run *varies*, and nothing in any case tells one ZooKeeper patch release

@@ -1,10 +1,6 @@
-# The Listener object. Upstream's `listener` case does not assert it: it checks `spec.type:
-# NodePort` on the Service, which is a *consequence* of the class rather than the listener
-# operator's own answer.
-#
-# Upstream's `smoke` does assert it, including `spec.className`, but only ever `cluster-internal`.
-# So the new claims here are the other value of the class, and `status.ingressAddresses`, which
-# nothing upstream asserts anywhere.
+# The Listener object. `spec.type: NodePort` on the Service is a *consequence* of the class rather
+# than the listener operator's own answer. `smoke` asserts the Listener with `cluster-internal`, so
+# the claims here are the other value of the class, and `status.ingressAddresses`.
 apiVersion: listeners.stackable.tech/v1alpha1
 kind: Listener
 metadata:
@@ -23,9 +19,9 @@ status:
       ports:
         https: {$jig/regex: '[0-9]+'}
 ---
-# The five Services, as upstream asserts them: one NodePort from the listener operator, four
-# ClusterIP from the Trino operator. Kept because it is the cheapest way to catch a listener class
-# leaking onto a service that should stay internal.
+# The five Services: one NodePort from the listener operator, four ClusterIP from the Trino
+# operator. The cheapest way to catch a listener class leaking onto a service that should stay
+# internal.
 apiVersion: v1
 kind: Service
 metadata:

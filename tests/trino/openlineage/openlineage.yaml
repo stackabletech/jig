@@ -1,5 +1,3 @@
-# Migrated from trino-operator tests/templates/kuttl/openlineage.
-#
 # The claim: with `clusterConfig.lineage` set, the coordinator, and only the coordinator, loads the
 # OpenLineage event listener, and a data-modifying query reaches the receiver as a COMPLETE run
 # event, over TLS verified against the receiver's CA and with the bearer token where the dimensions
@@ -29,7 +27,7 @@ tasks:
 
   - id: install-trino
     needs: [install-receiver]
-    # Upstream allows 600s. Trino is slow to start and the image is large.
+    # Trino is slow to start and the image is large.
     timeout: 20m
     steps:
       - manifests: trino.yaml

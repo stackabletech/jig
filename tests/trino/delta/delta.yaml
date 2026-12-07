@@ -1,15 +1,11 @@
-# Migrated from trino-operator tests/templates/kuttl/delta at 38cb06fd14 (2026-10-29).
-#
 # The claim: a `deltaLake` TrinoCatalog backed by the Hive metastore and S3 can adopt an existing
 # Delta Lake table, read it, and delete rows from it, over S3 with and without TLS.
 #
 # The TrinoCatalogs are `trino.stackable.tech/v1alpha2`, which trino-operator serves from
 # release-26.11 on, so the case does not run against the 26.7.0 operators.
 dimensions:
-  # Upstream runs 477 alone, for a Trino bug its test definition says needs
-  # `parquet.use-column-index=false` (trinodb/trino#28885), while its catalog says the Stackable
-  # images carry the fix and leaves the setting out. 477 and 481 pass without it on 26.7.0, so
-  # the port runs them all.
+  # Every version. The Stackable images carry the fix for trinodb/trino#28885, so no version needs
+  # `parquet.use-column-index=false`: 477 and 481 pass without it on 26.7.0.
   - trino_version
   # Newest only.
   - hive_version: last
@@ -22,8 +18,7 @@ tasks:
       - manifests: ../setup.yaml
       - manifests: s3.yaml
 
-  # Upstream installs MinIO from the Bitnami chart with a certificate generated once and committed.
-  # Garage, with the `tls` SecretClass's certificate, does the same.
+  # Garage, with the `tls` SecretClass's certificate, serves S3 with and without TLS.
   - id: install-garage
     needs: [setup]
     timeout: 10m
@@ -54,7 +49,6 @@ tasks:
 
   - id: install-trino
     needs: [install-hive]
-    # Upstream allows 720s.
     timeout: 20m
     steps:
       - manifests: trino.yaml
