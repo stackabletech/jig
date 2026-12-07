@@ -1,6 +1,6 @@
 # The pod every Druid request is made from. It mounts a certificate of the `tls` SecretClass, the one
 # Druid's processes take theirs from by default, so a check verifies Druid's certificates against
-# that CA instead of switching verification off as upstream's scripts do.
+# that CA instead of switching verification off.
 ---
 apiVersion: apps/v1
 kind: StatefulSet

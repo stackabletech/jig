@@ -1,23 +1,19 @@
-# Ported from druid-operator tests/templates/kuttl/resources: CPU and memory set per role, by
-# default, by `config.resources` and by a podOverride, and what Druid derives from them.
+# CPU and memory set per role, by default, by `config.resources` and by a podOverride, and what
+# Druid derives from them.
 #
 # **Needs druid-operator 26.11.0 or newer**, as `smoke`.
 #
-# Upstream asserts the StatefulSets' pod templates (30-assert.yaml.j2) and greps the rolegroup
-# ConfigMaps for `-Xmx` and the historical's processing properties (40-assert.yaml:6-13), so a pod
-# template the kubelet never ran, or a JVM started without those options, passes. Here the limits are
-# read from the running pods and from each container's cgroup, the heap from each JVM, and the
-# historical's processing and segment cache settings from what the process loaded. Druid refuses
+# The limits are read from the running pods and from each container's cgroup, the heap from each
+# JVM, and the historical's processing and segment cache settings from what the process loaded, so
+# a pod template the kubelet never ran, or a JVM started without those options, fails. Druid refuses
 # to start a historical whose processing buffers do not fit the direct memory, so the historical
 # being healthy is part of the claim about `buffer.sizeBytes`.
 #
-# Upstream's S3 deep storage is a MinIO nothing writes to, without credentials; here it is the
-# Garage of `s3-deep-storage`. Its Secrets for MinIO users and TLS (00-s3-secret.yaml.j2) belong to
-# that MinIO and are not ported.
+# The S3 deep storage is the Garage of `s3-deep-storage`.
 consts:
   # `cgroup_cpu` is cpu.max for the CPU limit, quota and period in microseconds. `heap` is the
   # operator's split of the memory limit, in MiB, as the JVM reports it: the historical's
-  # `-Xmx2847m` (upstream's 40-assert.yaml:8) is a heap of 2848 MiB, because G1 picks 2 MiB regions
+  # `-Xmx2847m` is a heap of 2848 MiB, because G1 picks 2 MiB regions
   # for a heap that size and rounds the heap up to whole regions. The other heaps are whole regions.
   roles:
     - {role: broker, cpu_request: 100m, cpu_limit: "1", cgroup_cpu: "100000 100000", memory: 1Gi, cgroup_memory: "1073741824", heap: "324"}

@@ -1,13 +1,13 @@
-# Ported from druid-operator tests/templates/kuttl/orphaned-resources: every role's `default`
-# rolegroup is replaced by `newrg`, and what the operator made for `default` has to go.
+# Every role's `default` rolegroup is replaced by `newrg`, and what the operator made for `default`
+# has to go.
 #
 # **Needs druid-operator 26.11.0 or newer**, as `smoke`.
 #
-# Upstream checks only that the five `default` StatefulSets are gone (04-errors.yaml), so an
-# operator leaving their ConfigMaps and Services behind passes, and so does one deleting and
-# recreating the role's objects along with them. Here every per-rolegroup object of `default` has to
-# be gone, every role-level object has to be the one that was there before (same UID), and Druid
-# itself has to see exactly one process per role, all in `newrg`.
+# The five `default` StatefulSets being gone alone passes with an operator leaving their ConfigMaps
+# and Services behind, or deleting and recreating the role's objects along with them. So every
+# per-rolegroup object of `default` has to be gone, every role-level object has to be the one that
+# was there before (same UID), and Druid itself has to see exactly one process per role, all in
+# `newrg`.
 #
 # orphans-absent.yaml selects the four kinds 26.11.0 makes per rolegroup by label, and
 # survivors-assert.yaml names the 12 role-level objects, for a readable diff. Both go stale silently

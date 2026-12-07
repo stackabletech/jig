@@ -1,5 +1,5 @@
-# Ported from druid-operator tests/templates/kuttl/ldap: Druid behind an LDAP AuthenticationClass,
-# over plain LDAP and over LDAPS verified against the directory's CA.
+# Druid behind an LDAP AuthenticationClass, over plain LDAP and over LDAPS verified against the
+# directory's CA.
 #
 # **Needs druid-operator 26.11.0 or newer**, as `smoke`.
 #
@@ -7,26 +7,20 @@
 # password, a user the directory does not have and no credentials at all are refused; and under
 # LDAPS a directory whose certificate Druid does not trust lets nobody in.
 #
-# Upstream's authcheck.py switches certificate verification off and expects a 401 for `eve` with a
-# wrong password (authcheck.py:54), which Druid also answers when the directory is unreachable, the
-# bind fails or the search finds nothing, so it passes with LDAP broken as long as the one 200
-# before it came from a cached login. It never sends a known user a wrong password. Its LDAPS
-# fixture check runs `bash -c LDAPTLS_CACERT=... ldapsearch`, where bash runs only the assignment
-# (02-assert.yaml:6), and nothing checks that Druid verifies the directory's certificate.
-#
-# Not upstream's:
+# A bare 401 proves nothing: Druid also answers it when the directory is unreachable, the bind
+# fails or the search finds nothing, so it passes with LDAP broken as long as the 200 before it came
+# from a cached login. Also checked:
 # - The reasons. Druid answers a wrong password with "User authentication failed." and a user it
 #   cannot find, or a directory it cannot ask, with a bare 401, so each refusal is told apart by
-#   the response and by the line the process logs for it.
-# - A bind account of its own, `druid-bind`, with upstream's bind password, where upstream binds as
-#   the user it logs in. The password goes in as written; upstream's folded scalar adds a newline.
+#   the response and by the line the process logs for it. A known user also gets a wrong password.
+# - A bind account of its own, `druid-bind`, not the user that logs in. The password goes in as
+#   written, without a trailing newline.
 # - The ingestion and query as the directory's user, which needs the processes' own requests to
 #   authenticate through the system authenticator alongside LDAP.
-# - refuse-foreign-ca, under `ldap_use_tls`.
+# - refuse-foreign-ca, under `ldap_use_tls`: Druid verifies the directory's certificate.
 #
-# The store is the suite's Garage, where upstream runs an HDFS nothing writes to; upstream's
-# `hadoop-latest` therefore has no counterpart. `ldap-no-bind-credentials` has a single value
-# upstream, `false`, since the operator requires bind credentials (druid-operator#383).
+# The store is the suite's Garage. Nothing here writes to HDFS, so there is no `hadoop_version`.
+# Bind credentials are always set, since the operator requires them (druid-operator#383).
 #
 # What tells the `ldap_use_tls` values apart: config-assert.yaml, and refuse-foreign-ca.
 dimensions:

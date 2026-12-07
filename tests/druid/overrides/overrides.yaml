@@ -1,17 +1,14 @@
-# Ported from druid-operator tests/templates/kuttl/overrides: `envOverrides`, `configOverrides` and
-# `podOverrides` on a role and its rolegroup, where the rolegroup's value wins a key both set.
+# `envOverrides`, `configOverrides` and `podOverrides` on a role and its rolegroup, where the
+# rolegroup's value wins a key both set.
 #
 # **Needs druid-operator 26.11.0 or newer**, as `smoke`.
 #
-# Upstream reads the environment from the StatefulSets (21-assert.yaml) and the properties from the
-# ConfigMaps, with `grep "prop.common=group-value"` (22-assert.yaml:35), which also passes when the
-# file holds `prop.common=role-value` after it, the line Java's Properties keeps. The labels it reads
-# from the StatefulSets' templates (20-assert.yaml). Here the environment and labels are read from
-# the running pods, and the properties from what each process says it loaded.
+# The environment and labels are read from the running pods, and the properties from what each
+# process says it loaded. A grep of the rendered file for `prop.common=group-value` also passes when
+# the file has `prop.common=role-value` after it, the line Java's Properties keeps.
 #
-# Upstream sets `tls: null`, which nothing here depends on, so Druid keeps its default TLS. The store
-# is the suite's Garage, where upstream runs an HDFS nothing writes to; upstream's `hadoop-latest`
-# therefore has no counterpart.
+# Druid keeps its default TLS. The store is the suite's Garage. Nothing here writes to HDFS, so
+# there is no `hadoop_version`.
 dimensions:
   - druid_version: last
   - zookeeper_version: last

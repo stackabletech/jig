@@ -11,13 +11,12 @@ spec:
           name: openldap-tls-ca
           namespace: "{{ namespace }}"
 ---
-# The directory, seeded at first start. Upstream starts an empty server and adds the user with
-# `ldapadd` and `ldappasswd` from a script copied into the pod.
+# The directory, seeded at first start, so no script has to add users afterwards.
 #
 # With LDAP_CUSTOM_LDIF_DIR set the image creates nothing of its own, so the base entry is here too.
-# Druid binds as `druid-bind`, which sits outside `ou=users` so no one can log in as it, with
-# upstream's bind password. `integrationtest` logs in; `secondtest` logs in only once the directory
-# serves a certificate Druid must not trust, since Druid caches a login it has already checked.
+# Druid binds as `druid-bind`, which sits outside `ou=users` so no one can log in as it.
+# `integrationtest` logs in. `secondtest` logs in only once the directory serves a certificate
+# Druid must not trust, since Druid caches a login it has already checked.
 apiVersion: v1
 kind: ConfigMap
 metadata:

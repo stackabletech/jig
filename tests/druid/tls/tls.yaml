@@ -1,22 +1,19 @@
-# Ported from druid-operator tests/templates/kuttl/tls: Druid serving its API and talking to itself
-# in plain HTTP, over TLS, and over TLS with client certificates required.
+# Druid serving its API and talking to itself in plain HTTP, over TLS, and over TLS with client
+# certificates required.
 #
 # **Needs druid-operator 26.11.0 or newer**, as `smoke`.
 #
-# Upstream's check-tls.sh runs `curl ... &> /dev/null` and counts any failure as the refusal it
-# wanted (check-tls.sh:30,60,76,86,96), so a router that is down, a DNS failure or a typo in the
-# URL passes every negative check, and only the router is asked. Under `no-tls` nothing checks that
-# TLS is off. Here every process is asked, then the broker's and coordinator's Listener Services
-# and the router at the address the discovery ConfigMap publishes; each refusal has to name its
-# reason and follow an answer from the same process. The ingestion then runs across processes that
-# only talk to each other over the mode under test, client certificates included. Upstream's port
-# assertions on the role Services (04-assert.yaml.j2) are covered by asking those Services.
+# Every process is asked, then the broker's and coordinator's Listener Services and the router at
+# the address the discovery ConfigMap publishes. Each refusal has to name its reason and follow an
+# answer from the same process, so a router that is down, a DNS failure or a typo in the URL does
+# not pass as a refusal. Under `no-tls`, TLS has to be off. The ingestion then runs across processes
+# that only talk to each other over the mode under test, client certificates included. Asking the
+# role Services also covers their ports.
 #
 # Druid gets a SecretClass of its own, so the `tls` SecretClass supplies a CA and a client
 # certificate it does not trust.
 #
-# The store is the suite's Garage, where upstream installs a Bitnami MinIO with a certificate
-# checked into the repo.
+# The store is the suite's Garage.
 #
 # What tells the `tls_mode` values apart: tls_check.py's claims, which differ per value.
 consts:

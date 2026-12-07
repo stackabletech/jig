@@ -1,17 +1,15 @@
-# Ported from druid-operator tests/templates/kuttl/external-access: the router on a NodePort
-# ListenerClass of the case's own, the broker and coordinator on a ClusterIP one.
+# The router on a NodePort ListenerClass of the case's own, the broker and coordinator on a
+# ClusterIP one.
 #
 # **Needs druid-operator 26.11.0 or newer**, as `smoke`.
 #
-# Upstream asserts the StatefulSets and the PodDisruptionBudgets and nothing about the classes, so an
-# operator ignoring `listenerClass` passes; its 50-assert.yaml:66-73 asserts the broker's budget
-# twice and the coordinator's never. Here each Listener names its class, each Service has the type
-# and the annotation only that class sets, the discovery ConfigMap publishes the router's Listener
-# address, and Druid answers through each published address with a certificate that verifies for it.
+# The StatefulSets and PodDisruptionBudgets alone pass with an operator ignoring `listenerClass`. So
+# each Listener names its class, each Service has the type and the annotation only that class sets,
+# the discovery ConfigMap publishes the router's Listener address, and Druid answers through each
+# published address with a certificate that verifies for it.
 #
-# The store is the suite's Garage and the metadata database Derby, where upstream runs an HDFS
-# nothing writes to and a PostgreSQL nothing here depends on; upstream's `hadoop` therefore has no
-# counterpart.
+# The store is the suite's Garage and the metadata database Derby. Nothing here depends on HDFS or
+# PostgreSQL, so there is no `hadoop_version`.
 dimensions:
   # Newest only: exposure is the operator's and the listener operator's doing, and nothing here
   # tells one Druid version from another.

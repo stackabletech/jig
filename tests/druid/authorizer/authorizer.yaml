@@ -1,22 +1,18 @@
-# Ported from druid-operator tests/templates/kuttl/authorizer: Druid's basic authenticator with users
-# in the metadata database, and OPA deciding every request by the user's name.
+# Druid's basic authenticator with users in the metadata database, and OPA deciding every request
+# by the user's name.
 #
-# **Needs druid-operator 26.11.0 or newer**, as `smoke`. OPA is `consts.opa_version`, where upstream
-# runs 1.16.2.
+# **Needs druid-operator 26.11.0 or newer**, as `smoke`. OPA is `consts.opa_version`.
 #
-# Upstream's authcheck.py ignores whether creating the users worked (lines 10-25), switches
-# certificate verification off, and stops at the first unexpected status without saying which
-# user, process or status it was (63-80). Here each user is its own task, every response is checked,
-# and a failure names all three. Upstream's README.md and the `checks` pod's 05-assert are not ported.
+# Each user is its own task, creating the users is checked, every response is checked with
+# certificate verification on, and a failure names the user, the process and the status.
 #
 # The three checks fail for different reasons: `check-anonymous` if authentication is off,
 # `check-alice` if OPA refuses a user its policy allows or is unreachable, `check-eve` if a user the
 # policy does not name gets in. A 403 for eve is only a refusal by OPA because she is authenticated
 # (not 401) and alice, asked the same way just before, was let in.
 #
-# Upstream expands over `hadoop`, whose HDFS holds a deep storage nothing here writes to, so no
-# check could tell its values apart; it is pinned to `last` like ZooKeeper (upstream's
-# `zookeeper-latest`). druid_version runs the whole case.
+# `hadoop_version` is pinned to `last`, like ZooKeeper: nothing here writes to the deep storage, so
+# no check could tell its values apart. druid_version runs the whole case.
 dimensions:
   - druid_version
   - zookeeper_version: last

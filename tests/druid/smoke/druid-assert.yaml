@@ -1,5 +1,5 @@
-# What the operator derives from the DruidCluster, as upstream's 52-assert.yaml.j2 asserts it, plus
-# what a broken value would not show anywhere else in the case: the image of the version under test,
+# What the operator derives from the DruidCluster, including what a broken value would not show
+# anywhere else in the case: the image of the version under test,
 # the resources, the metadata database credentials, and the Prometheus annotations.
 apiVersion: druid.stackable.tech/v1alpha1
 kind: DruidCluster

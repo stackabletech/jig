@@ -1,24 +1,23 @@
-# Ported from druid-operator tests/templates/kuttl/smoke: one process per Druid role, with a
-# PostgreSQL metadata database, HDFS deep storage and ZooKeeper discovery.
+# One process per Druid role, with a PostgreSQL metadata database, HDFS deep storage and ZooKeeper
+# discovery.
 #
 # **Needs druid-operator 26.11.0 or newer**: the managed-by label is
 # `druid.stackable.tech_druidcluster`, the containerdebug env is `FILE_LOG_*` (#894), and the
 # rendered config is 26.11.0's. ZooKeeper 3.9.6 has no 26.7.0 image, so with zookeeper-operator
 # 26.7.0 run it with `--image zookeeper_version=3.9.6=oci.stackable.tech/sdp/zookeeper:3.9.6-stackable26.11.0`.
 #
-# Upstream only checks that each process answers `/status/health`, with certificate verification
-# off, and snapshots the objects; nothing it does reads or writes data. Added here: the processes
-# find each other (`sys.servers`), a batch ingestion is queryable through the router, and its
-# segment is recorded in PostgreSQL. Every request verifies Druid's certificate.
+# Beyond each process answering `/status/health`: the processes find each other (`sys.servers`), a
+# batch ingestion is queryable through the router, and its segment is recorded in PostgreSQL. Every
+# request verifies Druid's certificate.
 #
-# Dropped: upstream's `VECTOR_AGGREGATOR` branches, which the `logging` case covers; the role
-# StatefulSets' Vector container and `vector.yaml` are asserted there.
+# The Vector agent is off. The `logging` case asserts the role StatefulSets' Vector container and
+# `vector.yaml`.
 #
 # What tells each dimension's values apart:
 # - druid_version: the image in druid-assert.yaml, and the whole case running on it.
 # - zookeeper_version: nothing names it; `check-servers` needs every process registered in it.
 # - hadoop_version: nothing names it; `check-query` needs the segment pushed to HDFS and loaded
-#   from it. Upstream's smoke never writes to HDFS, so there the dimension tests nothing.
+#   from it.
 dimensions:
   - druid_version
   - zookeeper_version

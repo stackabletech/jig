@@ -1,24 +1,22 @@
-# Ported from druid-operator tests/templates/kuttl/logging: the log output of every Druid role
-# reaches a Vector aggregator in the expected shape, for automatic and custom log configuration.
+# The log output of every Druid role reaches a Vector aggregator in the expected shape, for
+# automatic and custom log configuration.
 #
 # **Needs druid-operator 26.11.0 or newer**: the agent config is Vector 0.58's, and the
 # `containerdebug` logs are collected (#894).
 #
-# This is the only Druid case with a Vector agent, so it owns what upstream's `smoke` asserts when
-# run with an aggregator: the `vector` container in druid.yaml and the rolegroup ConfigMap's
-# `vector.yaml` in vector-config-assert.yaml.
+# This is the only Druid case with a Vector agent, so it owns the sidecar assertions: the `vector`
+# container in druid.yaml and the rolegroup ConfigMap's `vector.yaml` in vector-config-assert.yaml.
 #
-# Where upstream passes with the product broken:
-# - its aggregator filters for the `druid` container (01_druid-vector-aggregator-values.yaml.j2:28-34
-#   and the nine like it) do not name the file, so an event from the container's stdout counts
-#   while the log4j2 file goes unread. Here they require `druid.log4j2.xml`.
-# - `filteredInvalidEvents` at zero (test_log_aggregation.py:32-35) passes just as well when the
-#   agent never reads the prepared events. Here `filteredPreparedLogsLog4j2` has to count one.
-# - both rolegroups produce events, so an operator ignoring `custom.configMap` passes. Here the
-#   custom rolegroups' `log-config` volume has to be the test's ConfigMap.
+# What would pass with the product broken, and what this case does instead:
+# - A filter for the `druid` container that does not name the file counts an event from the
+#   container's stdout while the log4j2 file goes unread. The filters require `druid.log4j2.xml`.
+# - `filteredInvalidEvents` at zero passes just as well when the agent never reads the prepared
+#   events. `filteredPreparedLogsLog4j2` has to count one.
+# - Both rolegroups produce events either way, so an operator ignoring `custom.configMap` would
+#   pass. The custom rolegroups' `log-config` volume has to be the test's ConfigMap.
 #
-# Upstream expands over `hadoop`, whose HDFS holds a deep storage nothing here writes to, so no
-# check could tell its values apart; it is pinned to `last`. druid_version runs the whole case.
+# `hadoop_version` is pinned to `last`: nothing here writes to the deep storage, so no check could
+# tell its values apart. druid_version runs the whole case.
 dimensions:
   - druid_version
   - zookeeper_version: last

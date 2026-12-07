@@ -1,4 +1,4 @@
-# Upstream's two classes, each with an annotation only it sets: the stock `cluster-internal` and
+# Two classes, each with an annotation only it sets: the stock `cluster-internal` and
 # `external-unstable` classes give the same Service types, so without it nothing would tell them
 # apart.
 {%- for class in [["test-cluster-internal", "ClusterIP"], ["test-external-unstable", "NodePort"]] %}

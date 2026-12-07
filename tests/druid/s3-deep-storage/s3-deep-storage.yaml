@@ -1,18 +1,14 @@
-# Ported from druid-operator tests/templates/kuttl/s3-deep-storage: a batch ingestion whose segments
-# go to an S3 bucket over TLS, queried back.
+# A batch ingestion whose segments go to an S3 bucket over TLS, queried back.
 #
 # **Needs druid-operator 26.11.0 or newer**, as `smoke`.
 #
-# The store is Garage behind nginx, as in the Trino suite, rather than upstream's Bitnami MinIO with a
-# certificate checked into the repo: TLS comes from the `tls` SecretClass Druid verifies against,
-# and Garage refuses a request signed for another region, so the S3Connection's region is exercised.
-# Druid needs `druid.storage.disableAcl` against Garage (druid.yaml).
-# Upstream's `s3-credentials-class` SecretClass and the label on `minio-credentials`
-# (00-s3-secret.yaml.j2:7,19) are read by nothing and are not ported.
+# The store is Garage behind nginx, as in the Trino suite: TLS comes from the `tls` SecretClass
+# Druid verifies against, so no certificate is checked into the repo, and Garage refuses a request
+# signed for another region, so the S3Connection's region is exercised. Druid needs
+# `druid.storage.disableAcl` against Garage (druid.yaml).
 #
-# Upstream checks only the row count (12-assert.yaml), which an operator ignoring `baseKey` passes.
-# Here each segment's `loadSpec` has to name the bucket and a key under `baseKey`, and Garage has to
-# list the `index.zip` there.
+# The row count alone passes with an operator ignoring `baseKey`. So each segment's `loadSpec` has
+# to name the bucket and a key under `baseKey`, and Garage has to list the `index.zip` there.
 dimensions:
   - druid_version: last
   - zookeeper_version: last

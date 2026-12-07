@@ -1,9 +1,8 @@
-# Every rolegroup ConfigMap's data, exactly, as upstream's 53-assert.yaml.j2 snapshots it: any
-# change to what the operator renders fails here. The znode is the one the ZookeeperZnode generated,
-# read by the task.
+# Every rolegroup ConfigMap's data, exactly: any change to what the operator renders fails here. The
+# znode is the one the ZookeeperZnode generated, read by the task.
 #
 # The middle manager's security.properties carries `druid.indexer.runner.javaOptsArray`, a
-# runtime property, as upstream's snapshot does; the operator writes it to both files on purpose
+# runtime property. The operator writes it to both files on purpose
 # (role_group/mod.rs, `indexer_java_opts`).
 ---
 # The discovery ConfigMap, which is what a client is given. `druid://` and `http://` name plain HTTP

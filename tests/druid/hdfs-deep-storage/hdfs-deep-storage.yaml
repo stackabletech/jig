@@ -1,14 +1,11 @@
-# Ported from druid-operator tests/templates/kuttl/hdfs-deep-storage: a batch ingestion whose
-# segments go to HDFS, queried back.
+# A batch ingestion whose segments go to HDFS, queried back.
 #
 # **Needs druid-operator 26.11.0 or newer**, as `smoke`.
 #
-# Upstream checks the row count and that `hdfs dfs -ls /druid` lists the datasource's directory
-# (07-assert.yaml:5), which an empty directory from a failed push passes too. Here the segment's
-# `loadSpec`, where the historical loaded it from, has to name HDFS and the configured directory,
-# and the `index.zip` it names has to be in HDFS. Upstream's separate `checks` assert and copy steps
-# are part of `program:`. Its ingestioncheck.py also asserts the overlord's task count grew by one
-# (line 91), which says nothing about deep storage and is not ported.
+# The row count and a listed datasource directory pass with an empty directory from a failed push
+# too. So the segment's `loadSpec`, where the historical loaded it from, has to name HDFS and the
+# configured directory, and the `index.zip` it names has to be in HDFS. The overlord's task count
+# says nothing about deep storage and is not checked.
 #
 # What tells the `hadoop_version` values apart: nothing names the version; `check-query` and
 # `check-deep-storage` need the segment written to and read from that HDFS.

@@ -1,18 +1,15 @@
-# Ported from druid-operator tests/templates/kuttl/ingestion-s3-ext: a batch ingestion read from an
-# S3 bucket through the DruidCluster's ingestion S3Connection, queried back.
+# A batch ingestion read from an S3 bucket through the DruidCluster's ingestion S3Connection,
+# queried back.
 #
 # **Needs druid-operator 26.11.0 or newer**, as `smoke`.
 #
-# Upstream points the S3Connection at a public host with placeholder credentials
-# (03-install-druid.yaml.j2:29,97-98) and then ingests the same local file as
-# `ingestion-no-s3-ext`, so nothing reads from S3: the case passes with an operator that ignores
-# `ingestion.s3connection` entirely. Here the file is put into Garage and the task reads it through
-# Druid's `s3` input source, which needs `druid-s3-extensions` loaded and the connection's endpoint,
-# credentials, region and CA in Druid's configuration. `ingestion-no-s3-ext` has the same task
-# refused. Upstream's task-count assert (ingestioncheck.py:91) is not ported: `ingest` follows the
-# task it submitted by its id until SUCCESS, which a task the overlord never listed cannot reach.
+# The file is put into Garage and the task reads it through Druid's `s3` input source, which needs
+# `druid-s3-extensions` loaded and the connection's endpoint, credentials, region and CA in Druid's
+# configuration, so an operator ignoring `ingestion.s3connection` fails. `ingestion-no-s3-ext` has
+# the same task refused. The overlord's task count is not checked: `ingest` follows the task it
+# submitted by its id until SUCCESS, which a task the overlord never listed cannot reach.
 #
-# Garage is the store of `s3-deep-storage`; see there for why not upstream's MinIO.
+# Garage is the store of `s3-deep-storage`. See there for why.
 #
 # What tells the `hadoop_version` values apart: nothing names the version; `check-query` needs the
 # segment written to and read from that HDFS.

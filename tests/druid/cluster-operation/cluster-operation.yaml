@@ -1,24 +1,19 @@
-# Ported from druid-operator tests/templates/kuttl/cluster-operation: running -> stopped -> paused
-# -> running, then everything the operator owns deleted and put back.
+# Running -> stopped -> paused -> running, then everything the operator owns deleted and put back.
 #
 # **Needs druid-operator 26.11.0 or newer**, as `smoke`; 26.11.0 also watches every kind it
 # applies, which `delete-owned-resources` depends on.
 #
-# Upstream's pause step asserts zero replicas (50-assert.yaml:13-14), which the stop already left,
-# so it holds before the operator has seen the pause, and it passes with an operator that ignores
-# `reconciliationPaused`; the `ReconciliationPaused` condition next to it (50-assert.yaml:6) only
-# says the operator saw the flag. Here the condition has to flip from the `False`
-# stopped-assert.yaml saw, so the operator has reconciled the patched spec (DruidCluster has no
-# `observedGeneration` to say so), and the StatefulSets then have to stay at zero, with no pod, for
-# 30s. Stopping has to remove the pods and restarting has to give a Druid that answers, not only
-# StatefulSets with ready replicas (40-assert.yaml, 60-assert.yaml).
+# Zero replicas after the pause holds already from the stop, before the operator has seen the
+# pause, and the `ReconciliationPaused` condition only says the operator saw the flag. So the
+# condition has to flip from the `False` stopped-assert.yaml saw, which shows the operator has
+# reconciled the patched spec (DruidCluster has no `observedGeneration` to say so), and the
+# StatefulSets then have to stay at zero, with no pod, for 30s. Stopping has to remove the pods and
+# restarting has to give a Druid that answers, not only StatefulSets with ready replicas.
 #
-# Upstream's shell sweep (70-delete-owned-resources.yaml) becomes `delete:` steps with `recreated:`,
-# a kind at a time, as in tests/zookeeper/cluster-operation; owned-assert.yaml names the 32 objects
-# instead of its floor of 15. Upstream discovers the kinds to sweep
-# (70-delete-owned-resources.yaml:64); here they are listed, and a step before the sweep fails when
-# the DruidCluster controls objects of a kind the list does not have. Upstream re-declares the whole
-# DruidCluster for each transition; here each one is a `patch:`.
+# The sweep is `delete:` steps with `recreated:`, a kind at a time, as in
+# tests/zookeeper/cluster-operation, and owned-assert.yaml names all 32 objects. The kinds are
+# listed, and a step before the sweep fails when the DruidCluster controls objects of a kind the
+# list does not have. Each transition is a `patch:`.
 #
 # `hadoop_version` is pinned to `last`: nothing here writes to the deep storage.
 dimensions:
@@ -119,7 +114,7 @@ tasks:
   #
   # Each deletion starts from a quiet operator, every StatefulSet rolled out for 5s, because a
   # reconcile already due recreates an object whether or not the operator watches its kind. The
-  # shared internal Secret goes first, as upstream's: every later reconcile re-applies it. The kinds
+  # shared internal Secret goes first: every later reconcile re-applies it. The kinds
   # whose recreation sets off further reconciles go last, as in tests/zookeeper/cluster-operation.
   - id: delete-owned-resources
     needs: [restart-druid]

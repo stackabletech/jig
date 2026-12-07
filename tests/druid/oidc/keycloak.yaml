@@ -1,7 +1,6 @@
 {%- if dimensions.oidc_use_tls %}{% set port = 8443 %}{% else %}{% set port = 8080 %}{% endif %}
 # Keycloak with one realm, user and client. Under `oidc_use_tls` it serves a certificate from the
-# `tls` SecretClass, whose CA Druid is given and the `checks` pod trusts. Upstream renders the file
-# through `envsubst`, and declares a second AuthenticationClass that nothing uses.
+# `tls` SecretClass, whose CA Druid is given and the `checks` pod trusts.
 apiVersion: v1
 kind: ServiceAccount
 metadata:

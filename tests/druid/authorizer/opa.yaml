@@ -40,7 +40,7 @@ spec:
     roleGroups:
       default: {}
 ---
-# What `kubectl rollout status daemonset` waits for, as upstream's assert runs it.
+# What `kubectl rollout status daemonset` waits for.
 # `observedGeneration` keeps this from passing before the controller has seen the DaemonSet.
 apiVersion: apps/v1
 kind: DaemonSet
