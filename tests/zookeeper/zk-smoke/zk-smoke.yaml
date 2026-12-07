@@ -14,10 +14,9 @@ tasks:
     steps:
       - manifests: zookeeper.yaml
 
-  # Was `check-overrides`, three yq greps deep. Both halves of that check are now declarative and
-  # live where they belong: configOverrides in the exact zoo.cfg assertion, envOverrides in the
-  # StatefulSet assertion: both in zookeeper.yaml, both polled by install-zookeeper. What is left
-  # is the one thing that genuinely needs a shell, reading a file out of a running container.
+  # The overrides are asserted in zookeeper.yaml and polled by install-zookeeper: configOverrides in
+  # the rolegroups' zoo.cfg, envOverrides on the StatefulSets. This task reads a file out of a
+  # running container, which needs a shell.
   - id: check-containerdebug
     needs: [install-zookeeper]
     timeout: 2m
