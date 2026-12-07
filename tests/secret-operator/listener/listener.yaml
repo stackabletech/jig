@@ -6,7 +6,8 @@
 #   it connected to. A curl of `/` alone exits 0 on any HTTP status.
 # - The address and port are read from the Listener by jig and passed to the client, so the client
 #   needs no Role to read Listeners and no `kubectl`.
-# - nginx is pinned to a tag.
+#
+# nginx is pinned to a tag.
 consts:
   nginx_version: "1.30.6"
 

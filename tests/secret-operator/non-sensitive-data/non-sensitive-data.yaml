@@ -7,9 +7,10 @@
 # How it checks:
 # - The Secret holds a certificate and its private key besides the CA, so a volume that ignored
 #   `provision-parts: public` would hold files it must not.
-# - The CA is valid until 2126.
 # - Each volume has to hold the one file its format names, and that file has to hold the CA from
 #   the Secret. Counting one file per directory would pass an empty or wrong file.
+#
+# The CA is valid until 2126.
 tasks:
   - id: setup
     timeout: 1m

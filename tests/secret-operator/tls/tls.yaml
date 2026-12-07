@@ -1,9 +1,10 @@
 # Two autoTls SecretClasses sharing one generated CA, extra trust roots from a ConfigMap and a
 # Secret, and one pod mounting three volumes from them.
 #
+# The trust roots are fixtures valid until 2126. Generating them in the test would prove nothing
+# about the operator, and would need a Role to create them.
+#
 # How it checks:
-# - The trust roots are fixtures valid until 2126. Generating them in the test would prove nothing
-#   about the operator, and would need a Role to create them.
 # - The consumer is a pod that stays up, and the checks run in it as a program, so a failure prints
 #   which check failed.
 # - The key length is checked, on the CA and on a certificate it signed, so the `rsa_key_length`
