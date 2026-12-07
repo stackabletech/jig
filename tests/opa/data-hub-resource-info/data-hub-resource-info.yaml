@@ -96,6 +96,18 @@ tasks:
     timeout: 15m
     steps:
       - manifests: kafka.yaml
+
+  # The Job runs the brokers' own image, so it moves with the image the operator picks.
+  - id: create-topics
+    needs: [install-kafka]
+    timeout: 10m
+    vars:
+      kafka_image:
+        apiVersion: apps/v1
+        kind: StatefulSet
+        name: test-kafka-broker-default
+        field: spec.template.spec.containers[name=kafka].image
+    steps:
       - manifests: kafka-topics.yaml
 
   - id: install-superset
@@ -118,7 +130,7 @@ tasks:
       - manifests: ingest-trino.yaml
 
   - id: ingest-kafka
-    needs: [install-kafka, mint-token]
+    needs: [create-topics, mint-token]
     timeout: 10m
     steps:
       - manifests: ingest-kafka.yaml
