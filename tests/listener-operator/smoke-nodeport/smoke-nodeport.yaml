@@ -1,6 +1,7 @@
 # A two-pod StatefulSet, each pod with a listener volume of a NodePort class, reached at the address
 # its Listener reports.
 #
+# How it checks:
 # - The pods are reached on every cluster. The Hostname combination is expected to fail on
 #   OpenShift, because hostname resolution does not work on Stackable's OKD clusters.
 # - The address has to have the shape of its type, an IP or a hostname, on both pods.

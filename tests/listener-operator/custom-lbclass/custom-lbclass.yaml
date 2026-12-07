@@ -2,6 +2,7 @@
 # the class and the node-port setting, and once something writes a load balancer address into the
 # Service's status, the Listener has to publish it.
 #
+# How it checks:
 # - `loadBalancerAllocateNodePorts` is checked for its effect: with `false` the port has no
 #   `nodePort`, with `true` it has one. The Service's `allocateLoadBalancerNodePorts` alone is
 #   copied from the class, so a Kubernetes that ignored it would pass a check of the field.
