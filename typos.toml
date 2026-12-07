@@ -7,12 +7,27 @@ extend-exclude = [
 ]
 
 
+[default]
+# Certificates and keys in test fixtures are base64, whose fragments read as misspellings.
+extend-ignore-re = ["(?m)^\\s*[A-Za-z0-9+/]{40,}={0,2}$"]
+
+
 [default.extend-identifiers]
 # A deliberate misspelling. `dimension_tests.rs` proves that a `--set` key naming no declared
 # dimension is refused, so the test needs a plausible typo of a real dimension name.
 # Scoped to the exact identifier, so a bare `zookeper` elsewhere is still caught.
 # typos has no inline directive and ignores a nested config, so this is the only place it can go.
 zookeper_version = "zookeper_version"
+zookeepr_version = "zookeepr_version"
+opa_versio = "opa_versio"
+# Misspelt on purpose in tests of the undefined-name check, the event field check and a TLS alert
+# name that does not exist.
+verison = "verison"
+nmae = "nmae"
+certificate_requird = "certificate_requird"
+# Cut off mid-word, as the report truncates a value.
+VECTOR_AGGREGATOR_ADDRES = "VECTOR_AGGREGATOR_ADDRES"
+ba = "ba"
 
 # "ANDed" is standard Kubernetes label selector terminology.
 # Must be in extend-identifiers (not extend-words) because typos splits on
@@ -36,3 +51,10 @@ OT = "OT"
 fo = "fo"
 # Valid English word variant; also baked into test fixture filenames
 unparseable = "unparseable"
+# Asset Administration Shell, the data source of the OPA `aas-user-info` case
+aas = "aas"
+AAS = "AAS"
+# Spark's alternating least squares example, `org.apache.spark.examples.SparkALS`
+ALS = "ALS"
+# openssl's option for a password source
+passin = "passin"
