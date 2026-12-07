@@ -5,7 +5,7 @@
 # Each login runs `SELECT current_user` and checks the user it ran as. Counting active workers would
 # not depend on the login.
 #
-# The refusals pass on HTTP 401 alone, so an unreachable coordinator does not pass them.
+# A refusal has to be an HTTP 401, so an unreachable coordinator does not pass for one.
 #
 # With the 26.7.0 operators, run `--set trino_version=481`: Trino 483 has no 26.7.0 image.
 dimensions:
