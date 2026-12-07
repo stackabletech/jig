@@ -1,5 +1,3 @@
-# Migrated from nifi-operator tests/templates/kuttl/cluster-sync-cs-bug.
-#
 # The claim: a node that rejoins the cluster with a controller service missing takes the
 # coordinator's flow and stays connected. Unpatched NiFi fails that sync with
 # FlowSynchronizationException when the same service identifier is ENABLED in an ancestor group;
@@ -8,10 +6,9 @@
 #
 # With the 26.7.0 operators, NiFi 2.12.0 cannot run: it has no 26.7.0 image.
 #
-# Upstream's one script also waits for the cluster to hold steady and greps the nodes' logs, through
-# kubectl inside the helper pod. Here the cluster check and its 30 seconds are a `remains:`, the log
-# grep runs from the host, and `reconnect.py synced` adds what upstream never checks: that the node
-# took the coordinator's flow rather than rejoining with its own.
+# The cluster has to hold steady, as a `remains:` of 30 seconds, the nodes' logs are grepped from
+# the host, and `reconnect.py synced` checks that the node took the coordinator's flow rather than
+# rejoining with its own.
 dimensions:
   # Every version: the patch is in each NiFi image, not in the operator.
   - nifi_version
@@ -19,7 +16,6 @@ dimensions:
 tasks:
 
   - id: install-nifi
-    # Upstream allows 1200s.
     timeout: 20m
     steps:
       - manifests: nifi.yaml
@@ -46,7 +42,7 @@ tasks:
           program: reconnect.py
           pod: test-nifi-0
           args: [trigger, "{{ namespace }}", admin, supersecretpassword]
-      # Upstream gives the cluster 180 seconds to be CONNECTED for 30 in a row. A node whose sync
+      # The cluster gets 180 seconds to be CONNECTED for 30 in a row. A node whose sync
       # failed is disconnected again and retries, so a single CONNECTED reading proves nothing.
       - check:
           program: "{{ test_dir }}/check_cluster.py"

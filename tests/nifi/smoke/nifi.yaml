@@ -4,7 +4,7 @@ kind: AuthenticationClass
 metadata:
   # Suffixed with the namespace: AuthenticationClass is cluster-scoped, so two combinations running
   # concurrently would otherwise share one object and whichever finishes first deletes it out from
-  # under the other. `metadata.namespace` would do nothing here. Upstream uses a fixed name.
+  # under the other. `metadata.namespace` would do nothing here.
   name: nifi-users-auth-{{ namespace }}
 spec:
   provider:
@@ -17,9 +17,8 @@ kind: Secret
 metadata:
   name: nifi-users
 stringData:
-  # Deliberately awkward: a password carrying the characters that break shell quoting. Upstream
-  # passes it to the test script as `-p 'passwordWithSpecialCharacter\@<&>"'"'"'`; jig quotes each
-  # `args:` entry itself, so the scenario writes the password once and plainly.
+  # Deliberately awkward: a password carrying the characters that break shell quoting. jig quotes
+  # each `args:` entry itself, so the scenario writes the password once and plainly.
   admin: 'passwordWithSpecialCharacter\@<&>"'''
 ---
 apiVersion: v1
@@ -103,9 +102,7 @@ spec:
       # loses in-flight flowfiles.
       terminationGracePeriodSeconds: 300
       containers:
-        # Upstream reads these three out of the StatefulSet with three `yq -e` pipelines. Selecting
-        # the container and the env entry by name says the same thing, and a failure names the field
-        # instead of exiting 1.
+        # The container and the env entry are selected by name, so a failure names the field.
         - name: nifi
           env:
             - name: COMMON_VAR
@@ -137,8 +134,8 @@ metadata:
     jig.stackable.tech/assertion: match
 data:
   nifi.properties:
-    # The three configOverrides upstream greps for, in one place. `$jig/lines` ignores the several
-    # hundred lines between them, so a property added upstream does not fail this.
+    # The three configOverrides, in one place. `$jig/lines` ignores the several hundred lines
+    # between them, so a property NiFi or the operator adds does not fail this.
     $jig/lines:
       - "nifi.diagnostics.on.shutdown.enabled=false"
       - "nifi.diagnostics.on.shutdown.verbose=false"
@@ -148,9 +145,9 @@ data:
 # can carry only one matcher.
 #
 # `nifi.web.proxy.host` lists the generated pod hostnames *and* the additionalAllowedHosts entry, so
-# the whole line is not predictable and `$jig/lines` cannot express it. Upstream greps for it. A
-# pattern over the whole value is the closest jig has: `(?s)` so `.` crosses newlines, and the
-# anchoring jig adds means both ends need `.*`.
+# the whole line is not predictable and `$jig/lines` cannot express it. A pattern over the whole
+# value is the closest jig has: `(?s)` so `.` crosses newlines, and the anchoring jig adds means
+# both ends need `.*`.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -164,10 +161,6 @@ data:
 # The two assertions that make the dimensions mean something. Without them `use_zookeeper_manager`
 # and `listener_class` change the topology while every combination asserts the same things, so a
 # regression in either path passes.
-#
-# Upstream has all of them, buried in the 302-line and 454-line snapshots: four conditional blocks
-# for use_zookeeper_manager and one for listener_class. Pulling them out is what "selective rather
-# than exact" is for.
 apiVersion: v1
 kind: ConfigMap
 metadata:

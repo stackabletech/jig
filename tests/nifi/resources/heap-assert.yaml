@@ -2,9 +2,8 @@
 # it as both -Xmx and -Xms. `resources-from-pod-overrides` only overrode cpu, so its heap has to
 # follow the role's 2Gi.
 #
-# Upstream greps two of these three ConfigMaps, for -Xmx on one and -Xms on the other. Both
-# flags are asserted on all three here: the third is the one that would catch a podOverride on cpu
-# leaking into the memory calculation.
+# Both flags are asserted on all three ConfigMaps, so a podOverride on cpu that leaks into the
+# memory calculation fails on `resources-from-pod-overrides`.
 #
 # One document per flag, because a key takes one matcher and the `java.arg.N` index is the
 # operator's ordering, not part of the claim.

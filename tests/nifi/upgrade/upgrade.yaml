@@ -1,5 +1,3 @@
-# Migrated from nifi-operator tests/templates/kuttl/upgrade.
-#
 # The claim: changing `productVersion` replaces every node with the new version, the cluster forms
 # again, and flow files queued before the upgrade are still queued after it.
 #
@@ -7,8 +5,7 @@
 # ZooKeeper 3.9.6 have no 26.7.0 images.
 consts:
   # The version the cluster starts on. The one it upgrades to is the `nifi_version` dimension's
-  # newest. Upstream has two dimensions for this, `nifi_old` and `nifi_new`; a case can select only
-  # `last` from a dimension, so the old side is a const.
+  # newest. A case can select only `last` from a dimension, so the old side is a const.
   upgrade_from: "2.6.0"
 
 dimensions:
@@ -23,7 +20,6 @@ tasks:
 
   - id: install-nifi
     needs: [install-zookeeper]
-    # Upstream allows 1200s.
     timeout: 20m
     steps:
       - manifests: nifi.yaml

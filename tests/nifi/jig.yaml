@@ -1,5 +1,3 @@
-# Level with stackabletech/nifi-operator `tests/` at commit 7013b70ae3 (2026-11-27).
-#
 # Convention: snake_case for all keys, so Tera reads them with dot notation,
 # `{{ consts.zookeeper_version }}`, rather than as `{{ consts['zookeeper-version'] }}`.
 

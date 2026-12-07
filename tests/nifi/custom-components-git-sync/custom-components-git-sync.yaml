@@ -1,5 +1,3 @@
-# Migrated from nifi-operator tests/templates/kuttl/custom-components-git-sync.
-#
 # The claim: NiFi loads a Java NAR and a Python processor that git-sync fetches, one repository
 # over the system trust store and one over a CA given as a SecretClass, and a flow using both runs
 # on every node.
@@ -8,9 +6,8 @@
 #
 # With the 26.7.0 operators, NiFi 2.12.0 cannot run: it has no 26.7.0 image.
 #
-# Upstream issues the proxy's certificate in a Job that runs openssl and kubectl, with RBAC to create
-# the Secrets; here the secret operator issues it. Upstream also installs ZooKeeper as NiFi's state
-# manager, which nothing here reads, so the port uses the Kubernetes manager.
+# The secret operator issues the proxy's certificate. NiFi uses the Kubernetes state manager,
+# because nothing here reads ZooKeeper.
 dimensions:
   # Every version: the Python processor API and NAR loading are NiFi's own.
   - nifi_version
@@ -24,7 +21,6 @@ tasks:
 
   - id: install-nifi
     needs: [install-git-proxy]
-    # Upstream allows 1200s.
     timeout: 20m
     steps:
       - manifests: nifi.yaml

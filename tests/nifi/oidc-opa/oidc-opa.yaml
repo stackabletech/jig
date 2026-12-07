@@ -1,5 +1,3 @@
-# Migrated from nifi-operator tests/templates/kuttl/oidc-opa.
-#
 # The claim: NiFi logs users in through Keycloak over OIDC, and OPA decides what each may do from
 # the groups its user-info-fetcher reads from Keycloak, so four users with different groups see
 # different permissions on the same flow.
@@ -7,8 +5,8 @@
 # With the 26.7.0 operators, run `--set opa_version=1.16.2`: OPA 1.20.2 has no 26.7.0 image, and
 # neither has NiFi 2.12.0.
 #
-# Upstream also installs ZooKeeper as NiFi's state manager; one node needs none, and nothing here
-# reads cluster state, so the port uses the Kubernetes manager.
+# NiFi uses the Kubernetes state manager: one node needs no ZooKeeper, and nothing here reads
+# cluster state.
 dimensions:
   # Every version: the OIDC login and the OPA authorizer are NiFi code.
   - nifi_version
@@ -29,7 +27,6 @@ tasks:
 
   - id: install-nifi
     needs: [install-keycloak, install-opa]
-    # Upstream allows 1200s.
     timeout: 20m
     steps:
       - manifests: nifi.yaml

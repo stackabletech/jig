@@ -11,8 +11,7 @@ spec:
           name: openldap-tls-ca
           namespace: "{{ namespace }}"
 ---
-# The directory, seeded at first start. Upstream starts an empty server and adds the user with
-# `ldapadd` and `ldappasswd` from a script copied into the pod.
+# The directory, seeded at first start.
 #
 # With LDAP_CUSTOM_LDIF_DIR set the image creates nothing of its own, so the base entry is here too.
 apiVersion: v1

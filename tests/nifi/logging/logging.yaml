@@ -1,17 +1,15 @@
-# Migrated from nifi-operator tests/templates/kuttl/logging.
-#
 # Checks that NiFi log output reaches a Vector aggregator in the expected shape, for automatic and
 # custom log configuration. The aggregator's Vector config filters events per pod and container, and
 # the python check asserts every one of those counters moved.
 #
-# This is also the only NiFi case with a Vector agent, so it owns the sidecar assertions that
-# upstream's `smoke` makes when run with an aggregator: the `vector` container's env and resources in
-# nifi.yaml, and the rolegroup ConfigMap's `vector.yaml` in vector-config-assert.yaml.
+# This is also the only NiFi case with a Vector agent, so it owns the sidecar assertions: the
+# `vector` container's env and resources in nifi.yaml, and the rolegroup ConfigMap's `vector.yaml`
+# in vector-config-assert.yaml.
 #
 # The agent config includes the `containerdebug` source, which nifi-operator generates from
 # release-26.11 on, so `check-vector-config` fails against the 26.7.0 NiFi operator.
 dimensions:
-  # Every version, as upstream does. No assertion names the version: what differs between them is
+  # Every version. No assertion names the version: what differs between them is
   # the product's own logback output, which the aggregator's parser either accepts or flags.
   - nifi_version
 
@@ -40,8 +38,8 @@ tasks:
 
   - id: install-nifi
     needs: [install-vector-aggregator, prepared-logs, install-zookeeper]
-    # Upstream allows 600s, but two NiFi nodes each cloning a git repository before they start are
-    # slow on a cold image cache.
+    # Two NiFi nodes each cloning a git repository before they start are slow on a cold image
+    # cache.
     timeout: 20m
     steps:
       - manifests: nifi.yaml

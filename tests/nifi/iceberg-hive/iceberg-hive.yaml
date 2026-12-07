@@ -1,5 +1,3 @@
-# Migrated from nifi-operator tests/templates/kuttl/iceberg-hive.
-#
 # The claim: NiFi's PutIceberg writes rows into two Iceberg tables through the Hive metastore, one
 # on S3 and one on HDFS, with and without Kerberos, and Trino reads them back through the same
 # metastore.
@@ -11,14 +9,13 @@
 # `--set hive_version=4.2.0,zookeeper_version=3.9.5,opa_version=1.16.2`: Hive 4.2.1, ZooKeeper 3.9.6
 # and OPA 1.20.2 have no 26.7.0 images.
 consts:
-  # Upstream's `nifi-iceberg-hive` holds 2.6.0 alone: the flow uses Stackable's own Iceberg
-  # processors, which not every NiFi image carries. A case can narrow a dimension only to `last`, so
-  # the version is a const here, and takes no custom image.
+  # 2.6.0 alone: the flow uses Stackable's own Iceberg processors, which not every NiFi image
+  # carries. A case can narrow a dimension only to `last`, so the version is a const here, and takes
+  # no custom image.
   nifi_iceberg_version: "2.6.0"
   hdfs_version: "3.5.0"
   krb5_image_tag: 1.21.1-stackable26.7.0
-  # Written into the flow with Kerberos, so it cannot vary as upstream's one-value dimension
-  # suggests.
+  # Written into the flow with Kerberos, so it cannot vary.
   kerberos_realm: PROD.MYCORP
   # The flows set no S3 region, so the Iceberg catalog service reaches S3 through the Hadoop S3
   # implementation, which falls back to us-east-2 when fs.s3a.endpoint.region is unset and the
@@ -83,7 +80,6 @@ tasks:
 
   - id: install-nifi
     needs: [install-hive]
-    # Upstream allows 1200s.
     timeout: 20m
     steps:
       - manifests: nifi.yaml

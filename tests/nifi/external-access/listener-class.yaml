@@ -4,8 +4,8 @@ metadata:
   name: test-external-unstable-{{ namespace }}
 spec:
   serviceType: NodePort
-  # Not upstream, which leaves it at Cluster. Each NiFi pod's host header check allows only its own
-  # node's address, so a request must not be forwarded to a pod on another node.
+  # Not the default `Cluster`: each NiFi pod's host header check allows only its own node's
+  # address, so a request must not be forwarded to a pod on another node.
   serviceExternalTrafficPolicy: Local
   # The stock `external-unstable` class is a NodePort too, so without something only this class
   # sets, nothing tells it apart from the stock one.

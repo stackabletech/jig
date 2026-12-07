@@ -119,10 +119,9 @@ status:
   replicas: 1
 {%- for repository in consts.repositories %}
 ---
-# Not upstream, which configures the five repository sizes and asserts none of them. NiFi starts
-# on a claim of any size, so readiness says nothing about whether the setting arrived. The
-# provenance repository defaults to the same size (2048Mi), so only the other four tell the setting
-# from the default.
+# The five repository sizes are configured and asserted. NiFi starts on a claim of any size, so
+# readiness says nothing about whether the setting arrived. The provenance repository defaults to
+# the same size (2048Mi), so only the other four tell the setting from the default.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

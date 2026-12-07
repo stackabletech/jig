@@ -4,8 +4,8 @@ import json
 import argparse
 from time import sleep
 
-# Upstream sends these requests with verification off. Verified here, they also check the
-# certificate of the node's own API for its headless DNS name.
+# The requests verify the certificate, so they also check the certificate of the node's own API
+# for its headless DNS name.
 CA = "/stackable/tls/ca.crt"
 
 

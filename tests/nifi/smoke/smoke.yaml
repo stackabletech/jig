@@ -29,9 +29,8 @@ tasks:
     needs: [setup, install-zookeeper]
     timeout: 20m
     steps:
-      # Upstream splits this across five files: the install, a readiness assert, a proxy-host grep,
-      # six yq pipelines for the overrides, and the PodDisruptionBudget. All of it is declarative
-      # and polled together here, so a failure names the field rather than exiting 1.
+      # The install, readiness, the proxy hosts, the overrides and the PodDisruptionBudget are
+      # declared and polled together, so a failure names the field.
       - manifests: nifi.yaml
 
   # The one thing here that genuinely needs a shell: reading a file out of a running container.
@@ -47,7 +46,6 @@ tasks:
     needs: [install-nifi]
     timeout: 20m
     steps:
-      # Upstream shells out to `kubectl patch --type=merge`. The same merge patch, declared.
       - patch:
           apiVersion: nifi.stackable.tech/v1alpha1
           kind: NifiCluster
@@ -71,8 +69,8 @@ tasks:
     needs: [test-helper, scale-up]
     timeout: 10m
     steps:
-      # Upstream copies three files into the pod with `kubectl cp` and then execs the scripts.
-      # `program:` does the copy, the chmod and the exec, so the test says what it runs and where.
+      # `program:` copies the script into the pod and runs it, so the test says what it runs and
+      # where.
       - check:
           program: test_nifi.py
           pod: test-nifi-0
