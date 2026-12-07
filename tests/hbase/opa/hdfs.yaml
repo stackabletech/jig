@@ -1,4 +1,4 @@
-# Kerberos and OPA authorization on HDFS too, as upstream. The policy has no `hdfs` package, so HDFS
+# Kerberos and OPA authorization on HDFS too. The policy has no `hdfs` package, so HDFS
 # refuses everyone but its superusers, and `hbase=supergroup` is what lets HBase store its tables.
 apiVersion: hdfs.stackable.tech/v1alpha1
 kind: HdfsCluster

@@ -1,5 +1,5 @@
-{#- The rolegroup ConfigMaps, exactly, as upstream's snapshot: any change to what the operator renders
-    fails here. The znode is the one the ZookeeperZnode generated, read by the task. -#}
+{#- The rolegroup ConfigMaps, exactly: any change to what the operator renders fails here. The
+    znode is the one the ZookeeperZnode generated, read by the task. -#}
 {%- set with_phoenix = dimensions.hbase_version.version | split(pat=".") | first == "2" %}
 {%- set bootstrap_servers = "test-hbase-master-default-0.test-hbase-master-default-headless." ~ namespace ~ ".svc.cluster.local:16000,test-hbase-master-default-1.test-hbase-master-default-headless." ~ namespace ~ ".svc.cluster.local:16000" %}
 {%- for rolegroup in [
@@ -176,7 +176,7 @@ data:
     networkaddress.cache.ttl={{ rolegroup.dns_ttl }}
 {%- endfor %}
 ---
-# The discovery ConfigMap, which is what a client is given. Upstream does not assert its contents.
+# The discovery ConfigMap, which is what a client is given.
 apiVersion: v1
 kind: ConfigMap
 metadata:

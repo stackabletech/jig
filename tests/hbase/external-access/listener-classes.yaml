@@ -1,4 +1,4 @@
-# Both NodePort, as upstream's. The annotation tells them apart: the stock `external-unstable` is a
+# Both NodePort. The annotation tells them apart: the stock `external-unstable` is a
 # NodePort too, so without it a rolegroup's class falling back to its role's, or the role's to a
 # stock class, would still pass.
 {%- for class in ["stable", "unstable"] %}

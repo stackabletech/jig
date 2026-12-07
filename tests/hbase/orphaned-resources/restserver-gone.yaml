@@ -1,6 +1,6 @@
-# Upstream's 04-errors, which names a Service `test-hbase-restserver-default` the operator never
-# creates; it creates `-headless` and `-metrics`. The PodDisruptionBudget is per role, so it goes
-# with the role.
+# The REST server rolegroup's objects. Its Services are `-headless` and `-metrics`: a Service
+# without suffix is a name the operator never creates, so its absence would prove nothing. The
+# PodDisruptionBudget is per role, so it goes with the role.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

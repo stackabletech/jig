@@ -18,7 +18,7 @@ claim=$2
 namespace=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)
 
 # The HDFS discovery files spell the realm `${env.KERBEROS_REALM}`, which config-utils does not
-# resolve, so it is substituted here, as upstream does. config-utils reads it from the environment
+# resolve, so it is substituted here. config-utils reads it from the environment
 # for hbase-site.xml's `${env:KERBEROS_REALM}`.
 KERBEROS_REALM=$(grep -oP 'default_realm = \K.*' /stackable/kerberos/krb5.conf)
 export KERBEROS_REALM

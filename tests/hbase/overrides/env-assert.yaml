@@ -1,6 +1,6 @@
 {#- One row per rolegroup: the role's variable, the rolegroup's, and TEST_VAR, which both set and
-    the rolegroup has to win. Read from the pods, as upstream does, so a StatefulSet whose pods
-    were not rolled fails too. -#}
+    the rolegroup has to win. Read from the pods, so a StatefulSet whose pods were not rolled fails
+    too. -#}
 {%- for g in [
     {"role": "master", "group": "default", "role_var": "TEST_VAR_FROM_MASTER", "role_value": "MASTER", "group_var": "TEST_VAR_FROM_MRG", "group_value": "MASTER", "winner": "MASTER_RG"},
     {"role": "regionserver", "group": "resources-from-role", "role_var": "TEST_VAR_FROM_RS", "role_value": "REGIONSERVER", "group_var": "TEST_VAR_FROM_RFR", "group_value": "REGIONSERVER", "winner": "REGIONSERVER_RFR"},

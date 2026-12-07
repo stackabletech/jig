@@ -3,8 +3,8 @@
     the case would notice being wrong (selector, pod labels, serviceName, podManagementPolicy,
     resources, affinity, environment, probes, service account, fsGroup, enableServiceLinks). A probe
     that is missing or loosened lets a pod go ready before HBase listens, which `readyReplicas` would
-    not notice. Container scripts and the ConfigMap volumes are left out: upstream snapshots them
-    whole, and when one is wrong the pod does not become ready. -#}
+    not notice. Container scripts and the ConfigMap volumes are left out: when one is wrong the pod
+    does not become ready. -#}
 {%- set roles = [
     {"role": "master", "port_name": "master", "port": 16000, "ui": 16010, "cpu_min": "250m", "cpu_max": "1"},
     {"role": "regionserver", "port_name": "regionserver", "port": 16020, "ui": 16030, "cpu_min": "250m", "cpu_max": "1"},

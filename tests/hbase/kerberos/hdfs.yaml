@@ -1,4 +1,4 @@
-# Upstream's: Kerberos from the same SecretClass, and `hbase=supergroup` is what lets HBase store its
+# Kerberos from the same SecretClass, and `hbase=supergroup` is what lets HBase store its
 # tables.
 apiVersion: hdfs.stackable.tech/v1alpha1
 kind: HdfsCluster

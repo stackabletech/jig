@@ -1,4 +1,4 @@
-# Upstream's: the role sets one class and one rolegroup of each role but the masters overrides it.
+# The role sets one class, and one rolegroup of each role but the masters overrides it.
 apiVersion: hbase.stackable.tech/v1alpha1
 kind: HbaseCluster
 metadata:

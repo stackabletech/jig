@@ -64,9 +64,8 @@ metadata:
     jig.stackable.tech/assertion: match
 {%- endfor %}
 ---
-# The region server's per-pod Listener, and the Service listener-operator creates for it, which
-# upstream's 05-errors means by `test-hbase-regionserver-default-listener`. Neither is the
-# hbase-operator's: they go with the pod's listener volume.
+# The region server's per-pod Listener, and the Service listener-operator creates for it. Neither is
+# the hbase-operator's: they go with the pod's listener volume.
 apiVersion: listeners.stackable.tech/v1alpha1
 kind: Listener
 metadata:

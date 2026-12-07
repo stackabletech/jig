@@ -1,7 +1,7 @@
-# A long-lived HBase client in place of upstream's Job, so each step of the round trip is its own
-# check. Its image is read from the master StatefulSet, as upstream does, so `--image` reaches it.
+# A long-lived HBase client, so each step of the round trip is its own check. Its image is read from
+# the master StatefulSet, so `--image` reaches it.
 #
-# The configuration is the master rolegroup's, as upstream's: the export reads the snapshot from
+# The configuration is the master rolegroup's: the export reads the snapshot from
 # `hbase.rootdir`, which the discovery ConfigMap does not carry.
 apiVersion: v1
 kind: ServiceAccount

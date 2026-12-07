@@ -1,5 +1,3 @@
-# Migrated from hbase-operator tests/templates/kuttl/logging.
-#
 # **Needs an hbase-operator newer than 26.7.0** for `check-vector-config`, which asserts the agent
 # config for Vector 0.58 (stackabletech/hbase-operator#826).
 # It also asserts the `containerdebug` logs in the agent config and the aggregator, which
@@ -9,9 +7,9 @@
 # for automatic and custom log configuration. The aggregator's Vector config filters events per pod
 # and container, and the python check asserts every one of those counters moved.
 #
-# This is also the only HBase case with a Vector agent, so it owns the sidecar assertions that
-# upstream's `smoke` makes when run with an aggregator: the `vector` container's env and resources in
-# hbase.yaml, and the rolegroup ConfigMap's `vector.yaml` in vector-config-assert.yaml.
+# This is also the only HBase case with a Vector agent, so it owns the sidecar assertions: the
+# `vector` container's env and resources in hbase.yaml, and the rolegroup ConfigMap's `vector.yaml`
+# in vector-config-assert.yaml.
 #
 # What tells the `hbase_version` values apart: the `hbase` container's image in hbase.yaml. The rest
 # is the same claim on every version, run on each because the log files are written by the image's

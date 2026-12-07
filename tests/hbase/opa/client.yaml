@@ -1,6 +1,5 @@
-# One long-lived client with the keytabs of the four users, in place of upstream's Job that runs
-# every check in one script. Its image is read from the master StatefulSet, so `--image` reaches it
-# too, where upstream's Job hard-codes the `-stackable0.0.0-dev` tag.
+# One long-lived client with the keytabs of the four users. Its image is read from the master
+# StatefulSet, so `--image` reaches it too.
 apiVersion: v1
 kind: ServiceAccount
 metadata:

@@ -95,7 +95,7 @@ status:
   readyReplicas: 1
   replicas: 1
 ---
-# The heap the operator derives from the memory limit. Upstream greps the ConfigMap for it.
+# The heap the operator derives from the memory limit.
 apiVersion: v1
 kind: ConfigMap
 metadata:

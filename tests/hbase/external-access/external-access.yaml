@@ -1,5 +1,3 @@
-# Ported from hbase-operator tests/templates/kuttl/external-access.
-#
 # **Needs an hbase-operator from 26.11 on** for HBase 2.6.7 and 3.0.0, which have no 26.7.0 images.
 # ZooKeeper 3.9.6 has none either: with the 26.7.0 zookeeper-operator, run
 # `--set zookeeper_version=3.9.5`.
@@ -9,27 +7,23 @@
 # node port, a client that has only the discovery ConfigMap reads and writes through both region
 # servers' node ports, and each REST server serves through its own.
 #
-# Not upstream's:
-# - Everything after the Services. Upstream stops at the Services being NodePorts
-#   (20-assert.yaml.j2:56-96), so a cluster announcing its pod IPs, which no client outside the
-#   cluster can reach, passes.
-# - The classes carry an annotation, asserted on each Service, so a rolegroup's class falling back
-#   to its role's passes no more: both of upstream's classes are NodePorts, and every Service it
-#   asserts would be one either way.
-# - The cluster's `Available` condition. Upstream's 20-assert.yaml.j2:1-9 waits for it on a cluster
-#   named `hbase`, which does not exist, and never runs: kuttl keeps the last TestAssert of a file.
+# Why the claim goes that far:
+# - Services being NodePorts alone would pass a cluster announcing its pod IPs, which no client
+#   outside the cluster can reach, so the case uses HBase through the Listeners.
+# - The classes carry an annotation, asserted on each Service. Both classes are NodePorts, so
+#   without it a rolegroup's class falling back to its role's would still pass.
+# - The cluster's `Available` condition is asserted.
 #
-# Left out, each with its reason:
-# - The `test-cluster-internal-$NAMESPACE` ListenerClass: nothing uses it.
-# - `dfsReplication: 1` and `hdfsConfigMapName: test-hdfs-namenode-default`: the shared
-#   ../hdfs.yaml has one datanode, so a block has one replica either way, and `test-hdfs` is the
-#   HdfsCluster's discovery ConfigMap where upstream names an object internal to the hdfs-operator.
-# - The ServiceAccount and Role: nothing in the case runs under them.
+# Configuration choices, each with its reason:
+# - `dfsReplication: 1`: the shared ../hdfs.yaml has one datanode, so a block has one replica either
+#   way.
+# - `hdfsConfigMapName` names `test-hdfs`, the HdfsCluster's discovery ConfigMap, not an object
+#   internal to the hdfs-operator.
+# - No ServiceAccount or Role: nothing in the case runs under them.
 #
 # What tells each dimension's values apart:
 # - hbase_version: nothing reads the version back. Each runs its own client against its own servers.
 dimensions:
-  # As upstream's `hbase`, `hdfs-latest` and `zookeeper-latest`.
   - hbase_version
   - hadoop_version: last
   - zookeeper_version: last

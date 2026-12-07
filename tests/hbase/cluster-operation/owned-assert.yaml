@@ -4,7 +4,7 @@
 # the sweep quietly, as long as another object of its kind still matched.
 #
 # The per-pod Listeners carry the operator's labels but are owned by their PersistentVolumes, so
-# the sweep leaves them alone, as upstream's does.
+# the sweep leaves them alone.
 {%- set owned = [
     {"apiVersion": "apps/v1", "kind": "StatefulSet", "names": ["test-hbase-master-default", "test-hbase-regionserver-default", "test-hbase-restserver-default"]},
     {"apiVersion": "v1", "kind": "ServiceAccount", "names": ["test-hbase-serviceaccount"]},

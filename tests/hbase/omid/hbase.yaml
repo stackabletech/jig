@@ -22,7 +22,7 @@ spec:
       default:
         replicas: {{ role[1] }}
 {%- endfor %}
-{#- Upstream's: `gracefulShutdownTimeout: 1m` reaches the pods. #}
+{#- `gracefulShutdownTimeout: 1m` reaches the pods. #}
 {%- for statefulset in [["master", 2], ["regionserver", 1], ["restserver", 1]] %}
 ---
 apiVersion: apps/v1

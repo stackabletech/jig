@@ -54,7 +54,7 @@ spec:
     roleGroups:
       default:
         replicas: 1
-    # Upstream's: the REST server's SPNEGO principal and keytab name its headless Service, which is
+    # The REST server's SPNEGO principal and keytab name its headless Service, which is
     # where the client finds it. The operator's own is the cluster's Service name.
     configOverrides:
       hbase-site.xml:

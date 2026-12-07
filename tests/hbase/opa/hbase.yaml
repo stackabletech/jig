@@ -6,7 +6,7 @@ spec:
   clusterRef:
     name: test-zk
 ---
-# Upstream's: a console-only log4j2 configuration in place of the operator's.
+# A console-only log4j2 configuration in place of the operator's.
 apiVersion: v1
 kind: ConfigMap
 metadata:

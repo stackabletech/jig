@@ -1,8 +1,7 @@
 # Custom log configuration for the custom-log-config rolegroups. Writes log4j2 XML to a file that
 # the Vector agent tails.
 #
-# Every HBase version here reads `log4j2.properties`. Upstream also carries a `log4j.properties`,
-# which none of them reads, so it is not ported.
+# Every HBase version here reads `log4j2.properties`, so there is no `log4j.properties`.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -31,8 +30,7 @@ data:
 # Deliberately malformed events among valid ones, mounted into one pod's vector container so the
 # agent tails them.
 #
-# Only the log4j2 file. Upstream also mounts `prepared-logs.log4j.xml`, which the agent's config
-# never reads: the HBase agent tails `*.log4j2.xml` and the stdout and stderr files, and no
+# Only the log4j2 file: the HBase agent tails `*.log4j2.xml` and the stdout and stderr files, and no
 # `*.log4j.xml`.
 apiVersion: v1
 kind: ConfigMap

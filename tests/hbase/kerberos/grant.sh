@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Grants testuser CREATE as HBase's own principal, in a master pod, as upstream does, and reads the
-# grant back.
+# Grants testuser CREATE as HBase's own principal, in a master pod, and reads the grant back.
 set -euo pipefail
 
 namespace=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)

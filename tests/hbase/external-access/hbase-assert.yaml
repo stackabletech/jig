@@ -1,5 +1,5 @@
-# What upstream's 20-assert.yaml.j2 means to check: the cluster is `Available`, every rolegroup is
-# ready, and every pod's Listener has the NodePort Service of its own class.
+# The cluster is `Available`, every rolegroup is ready, and every pod's Listener has the NodePort
+# Service of its own class.
 apiVersion: hbase.stackable.tech/v1alpha1
 kind: HbaseCluster
 metadata:
