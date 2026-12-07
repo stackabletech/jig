@@ -13,9 +13,8 @@
 # the session, and an ingestion as `druid_system` says nothing about OIDC. So certificate
 # verification is on, the session has to read and query, and requests without it are refused.
 #
-# Also checked: Keycloak with plain HTTP switched off under `oidc_use_tls`, where dev mode would
-# serve both. The store is the suite's Garage, always over TLS. Keycloak is 26.8.1, as in the other
-# suites.
+# Under `oidc_use_tls`, Keycloak has plain HTTP switched off, where dev mode would serve both. The
+# store is the suite's Garage, always over TLS. Keycloak is 26.8.1, as in the other suites.
 #
 # Left out: Keycloak's `KEYCLOAK_ADMIN`, which nothing logs in with.
 #

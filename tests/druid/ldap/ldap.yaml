@@ -9,17 +9,19 @@
 #
 # A bare 401 proves nothing: Druid also answers it when the directory is unreachable, the bind
 # fails or the search finds nothing, so it passes with LDAP broken as long as the 200 before it came
-# from a cached login. Also checked:
+# from a cached login.
+#
+# How it checks:
 # - The reasons. Druid answers a wrong password with "User authentication failed." and a user it
 #   cannot find, or a directory it cannot ask, with a bare 401, so each refusal is told apart by
 #   the response and by the line the process logs for it. A known user also gets a wrong password.
-# - A bind account of its own, `druid-bind`, not the user that logs in. The password goes in as
-#   written, without a trailing newline.
 # - The ingestion and query as the directory's user, which needs the processes' own requests to
 #   authenticate through the system authenticator alongside LDAP.
 # - refuse-foreign-ca, under `ldap_use_tls`: Druid verifies the directory's certificate.
 #
-# The store is the suite's Garage. Nothing here writes to HDFS, so there is no `hadoop_version`.
+# Druid binds with an account of its own, `druid-bind`, not the user that logs in. The password goes
+# in as written, without a trailing newline. The store is the suite's Garage. Nothing here writes to
+# HDFS, so there is no `hadoop_version`.
 # Bind credentials are always set, since the operator requires them (druid-operator#383).
 #
 # What tells the `ldap_use_tls` values apart: config-assert.yaml, and refuse-foreign-ca.
