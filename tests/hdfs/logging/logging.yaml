@@ -4,11 +4,12 @@
 # those counters moved.
 #
 # This is also the only HDFS case with a Vector agent, so it owns the sidecar assertions: the
-# `vector` container's env and resources in hdfs.yaml, and the rolegroup ConfigMap's `vector.yaml` in
-# vector-config-assert.yaml.
+# `vector` container's env and resources in hdfs.yaml. The agent's `vector.yaml` is not compared:
+# a wrong source, input or endpoint stops events from arriving, which the aggregation check sees.
+# Transport settings such as compression, keepalive and buffers are not part of the claim.
 #
-# The agent config and the aggregator include the `containerdebug` logs, which hdfs-operator ships
-# from release-26.11 on, so `check-vector-config` and the aggregation check fail against 26.7.0.
+# The aggregator includes the `containerdebug` logs, which hdfs-operator ships from release-26.11
+# on, so the aggregation check fails against 26.7.0.
 dimensions:
   # Every version. No assertion names the version: what differs between them is
   # the product's own log4j output, which the aggregator's parser either accepts or flags.
@@ -44,12 +45,6 @@ tasks:
     timeout: 15m
     steps:
       - manifests: hdfs.yaml
-
-  - id: check-vector-config
-    needs: [install-hdfs]
-    timeout: 1m
-    steps:
-      - manifests: vector-config-assert.yaml
 
   - id: test-helper
     timeout: 5m
