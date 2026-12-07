@@ -9,7 +9,14 @@ extend-exclude = [
 
 [default]
 # Certificates and keys in test fixtures are base64, whose fragments read as misspellings.
-extend-ignore-re = ["(?m)^\\s*[A-Za-z0-9+/]{40,}={0,2}$"]
+extend-ignore-re = [
+    "(?m)^\\s*[A-Za-z0-9+/]{40,}={0,2}$",
+    # Misspelt on purpose, only where a test needs the misspelling: an undeclared dimension, an
+    # unknown field of an object reference, and a value the failure report cuts off mid-word.
+    "dimensions(\\.|\\[')verison",
+    "nmae: trino|no field 'nmae'",
+    "name=alice, ba…",
+]
 
 
 [default.extend-identifiers]
@@ -20,14 +27,10 @@ extend-ignore-re = ["(?m)^\\s*[A-Za-z0-9+/]{40,}={0,2}$"]
 zookeper_version = "zookeper_version"
 zookeepr_version = "zookeepr_version"
 opa_versio = "opa_versio"
-# Misspelt on purpose in tests of the undefined-name check, the event field check and a TLS alert
-# name that does not exist.
-verison = "verison"
-nmae = "nmae"
+# Misspelt on purpose in tests of a TLS alert name that does not exist.
 certificate_requird = "certificate_requird"
 # Cut off mid-word, as the report truncates a value.
 VECTOR_AGGREGATOR_ADDRES = "VECTOR_AGGREGATOR_ADDRES"
-ba = "ba"
 
 # "ANDed" is standard Kubernetes label selector terminology.
 # Must be in extend-identifiers (not extend-words) because typos splits on
