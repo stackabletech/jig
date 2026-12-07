@@ -29,6 +29,9 @@ spec:
         # black-holes, and the default 45 x 20s retry budget outlasts the case's deadlines.
         ipc.client.connect.max.retries.on.timeouts: "3"
     config:
+      # The discovery ConfigMap then publishes node addresses, so `check-http-auth` and the other
+      # clients go through the addresses clients outside Kubernetes use.
+      listenerClass: external-unstable
       logging:
         enableVectorAgent: false
         containers:
@@ -54,6 +57,7 @@ spec:
         # through AES/CTR. hdfs_as.sh sets the same on the client, which has to ask for it.
         dfs.encrypt.data.transfer.cipher.suites: AES/CTR/NoPadding
     config:
+      listenerClass: external-unstable
       requestedSecretLifetime: 2d
       logging:
         enableVectorAgent: false
