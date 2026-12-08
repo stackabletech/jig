@@ -1912,6 +1912,8 @@ Anything else fails and the diff says `(not a number)`: a word, a bool, `null`, 
 Numbers compare as 64-bit floats, so integers above 2^53 lose their last digits.
 
 A bound that is not a number, and a `between` that is not two numbers with the low one first, are errors at parse time.
+A bound can be a value a task's `vars:` read, such as `generation: {$jig/gt: "{{ vars.before }}"}` for a counter that has to grow past what it was when the task started.
+`jig lint` and `jig render` have no cluster to read it from, so they accept the binding's placeholder where a number goes, and the run compares the value it reads.
 
 Inside `$jig/json`, `$jig/yaml` and `$jig/xml` they compare a value of the parsed document, XML text included.
 They do not reach into a line of `$jig/lines` or `$jig/contains`, which are text.

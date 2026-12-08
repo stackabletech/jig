@@ -25,3 +25,9 @@ tasks:
           program: "{{ vars.script }}"
           pod: somewhere
       - manifests: from-the-cluster.yaml
+  - id: compare-with-the-cluster
+    vars:
+      before: {apiVersion: apps/v1, kind: StatefulSet, name: demo, field: metadata.generation}
+      ceiling: {apiVersion: v1, kind: ConfigMap, name: demo, field: data.ceiling}
+    steps:
+      - manifests: grown.yaml

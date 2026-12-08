@@ -1,0 +1,7 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: grows
+  labels:
+    jig.stackable.tech/assertion: match
+  generation: {$jig/gt: "{{ vars.before }}"}

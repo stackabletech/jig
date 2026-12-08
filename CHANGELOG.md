@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `jig lint` and `jig render` accept a `vars:` or `bind:` value as the bound of `$jig/gt`, `$jig/ge`, `$jig/lt`, `$jig/le`, `$jig/between` and a `$jig/metric` value, which the run already compared. They refused it as text.
 - Teardown, `jig cleanup` and `--dump-dir` also find a kind its API group serves only at a version other than the preferred one, such as `TrinoCluster`. `jig cleanup` stalled on such a namespace, because the operator recreated what it deleted.
 - `jig run` no longer fails on `jig.yaml`'s `operators:`, `--release`, a case's `operators:` or an `operators:` step when an out-of-date stackablectl prints its update notice after the JSON ([#33]).
 - `jig run` no longer fails with `failed to read Service <namespace>/<name>` when a `*.stackable.tech` CRD left behind by a removed operator names a conversion webhook Service that is gone, and no longer refuses to install that operator as if it ran in another namespace ([#34]).

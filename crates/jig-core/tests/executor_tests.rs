@@ -3278,6 +3278,49 @@ async fn run_task(reactor: MockReactor, task: Task) -> (bool, Vec<Event>) {
     (result.passed, collect_events(rx))
 }
 
+/// A numeric matcher compares with the value a `vars:` binding read, rendered into the manifest.
+#[tokio::test]
+async fn a_numeric_matcher_compares_with_a_bound_value() {
+    for (read, current, passes) in [(2, 3, true), (3, 3, false)] {
+        let reactor = MockReactor::new();
+        let config: yaml_serde::Value = yaml_serde::from_str(&format!(
+            "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: before\ndata:\n  generation: \"{read}\""
+        ))
+        .unwrap();
+        reactor.set_resource("v1", "ConfigMap", "before", config);
+        let sts: yaml_serde::Value = yaml_serde::from_str(&format!(
+            "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: grows\n  generation: {current}"
+        ))
+        .unwrap();
+        reactor.set_resource("apps/v1", "StatefulSet", "grows", sts);
+        let mut vars = HashMap::new();
+        vars.insert(
+            "before".to_string(),
+            jig_core::config::VarBinding {
+                api_version: "v1".to_string(),
+                kind: "ConfigMap".to_string(),
+                name: "before".to_string(),
+                field: "data.generation".to_string(),
+            },
+        );
+        let task = Task {
+            id: "check".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("tests/fixtures/grown-past-bound.yaml")],
+            if_condition: None,
+            vars,
+        };
+
+        let (passed, _) = run_task(reactor, task).await;
+
+        assert_eq!(
+            passed, passes,
+            "generation {current} against a bound {read}: $jig/gt has to compare the bound value"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_bound_var_reaches_the_step_that_uses_it() {
     let reactor = MockReactor::new();

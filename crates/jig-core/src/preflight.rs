@@ -112,7 +112,7 @@ pub async fn check_cluster_scoped_names(
                 // A `vars:` binding is read from the cluster once its task runs. Its placeholder
                 // keeps the file renderable, and carries no namespace, so a name built from it is a
                 // violation.
-                let renderer = renderer.with_vars(&var_placeholders(task, ""));
+                let renderer = renderer.with_placeholder_vars(&var_placeholders(task, ""));
                 for step in &task.steps {
                     let Step::Manifests(manifests) = step else {
                         continue;
@@ -380,7 +380,7 @@ pub async fn check_kinds_served(
             let mut applies: Vec<(Position, String, String, String)> = Vec::new();
 
             for (task_index, task) in scenario.tasks.iter().enumerate() {
-                let task_renderer = renderer.with_vars(&var_placeholders(task, ""));
+                let task_renderer = renderer.with_placeholder_vars(&var_placeholders(task, ""));
                 // An `if:` that fails to evaluate fails its task when the executor reaches it, so its
                 // documents are never applied. Its steps still count as installers.
                 let runs = match &task.if_condition {

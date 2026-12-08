@@ -3,6 +3,8 @@
 //!
 //! Everything that can be wrong is rejected here and not at match time, or a typo polls to the task
 //! deadline first and then reads as a broken product.
+use std::collections::BTreeSet;
+
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use yaml_serde::Value;
@@ -196,6 +198,15 @@ impl AssertionSpec {
 }
 
 pub fn parse_manifest_documents(content: &str) -> Result<Vec<ManifestDocument>> {
+    parse_manifest_documents_with(content, &BTreeSet::new())
+}
+
+/// [`parse_manifest_documents`] for a file rendered without a cluster: a string in `placeholders`
+/// stands for a value the run reads from the cluster, and counts as a number where one is expected.
+pub(crate) fn parse_manifest_documents_with(
+    content: &str,
+    placeholders: &BTreeSet<String>,
+) -> Result<Vec<ManifestDocument>> {
     let mut docs = Vec::new();
 
     for (index, doc) in yaml_serde::Deserializer::from_str(content).enumerate() {
@@ -209,7 +220,7 @@ pub fn parse_manifest_documents(content: &str) -> Result<Vec<ManifestDocument>> 
             assertion_mode(&value).with_context(|| format!("in YAML document {}", index + 1))?;
         reject_count_without_all(&value, mode)
             .with_context(|| format!("in YAML document {}", index + 1))?;
-        validate_directives(&value, mode.is_some())
+        validate_directives(&value, mode.is_some(), placeholders)
             .with_context(|| format!("in YAML document {}", index + 1))?;
         if mode.is_some() {
             validate_list_selectors(&value)
@@ -231,7 +242,7 @@ pub fn parse_manifest_documents(content: &str) -> Result<Vec<ManifestDocument>> 
 /// Checks the matchers in an expected value outside a manifest, such as an `http:` step's
 /// `response:`, by the rules an assertion document's are checked by.
 pub fn validate_matchers(value: &Value) -> Result<()> {
-    validate_directives(value, true)?;
+    validate_directives(value, true, &BTreeSet::new())?;
     validate_list_selectors(value)?;
     reject_same_as_itself(value, &mut Vec::new())
 }
@@ -283,7 +294,7 @@ pub(crate) fn read_manifest_file(
     let rendered = template
         .render_string(&raw)
         .map_err(ManifestFileError::Render)?;
-    match parse_manifest_documents(&rendered) {
+    match parse_manifest_documents_with(&rendered, template.placeholders()) {
         Ok(documents) => Ok(ManifestFile {
             raw,
             rendered,
@@ -509,7 +520,11 @@ fn reject_directive_string(text: &str, key: Option<&str>) -> Result<()> {
 ///
 /// Unchecked, a typo would be a declared field in an assertion, or would reach the API server in a
 /// document meant to be applied.
-fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
+fn validate_directives(
+    value: &Value,
+    is_assertion: bool,
+    placeholders: &BTreeSet<String>,
+) -> Result<()> {
     match value {
         Value::Mapping(map) => {
             for (key, val) in map {
@@ -555,14 +570,14 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                         Directive::Yaml => validate_embedded(map, val, Format::Yaml)?,
                         Directive::Json => validate_embedded(map, val, Format::Json)?,
                         Directive::Gt | Directive::Ge | Directive::Lt | Directive::Le => {
-                            validate_bound(map, val, directive.key())?;
+                            validate_bound(map, val, directive.key(), placeholders)?;
                         }
-                        Directive::Between => validate_between(map, val)?,
-                        Directive::Metric => validate_metric(map, val)?,
+                        Directive::Between => validate_between(map, val, placeholders)?,
+                        Directive::Metric => validate_metric(map, val, placeholders)?,
                     }
                 }
                 reject_absent_selected(key, val)?;
-                validate_directives(val, is_assertion)?;
+                validate_directives(val, is_assertion, placeholders)?;
             }
         }
         Value::Sequence(seq) => {
@@ -570,7 +585,7 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                 if let Some(text) = item.as_str() {
                     reject_directive_string(text, None)?;
                 }
-                validate_directives(item, is_assertion)?;
+                validate_directives(item, is_assertion, placeholders)?;
             }
         }
         _ => {}
@@ -739,8 +754,19 @@ fn reject_siblings(map: &yaml_serde::Mapping, directive: &str) -> Result<()> {
 }
 
 /// A bound that is not a number would fail every comparison, and poll to the task deadline first.
-fn validate_bound(map: &yaml_serde::Mapping, val: &Value, key: &str) -> Result<()> {
-    if crate::assertion::number(val).is_none_or(f64::is_nan) {
+/// A number, or a placeholder for one the run reads from the cluster.
+fn is_number_or_placeholder(val: &Value, placeholders: &BTreeSet<String>) -> bool {
+    crate::assertion::number(val).is_some_and(|n| !n.is_nan())
+        || val.as_str().is_some_and(|text| placeholders.contains(text))
+}
+
+fn validate_bound(
+    map: &yaml_serde::Mapping,
+    val: &Value,
+    key: &str,
+    placeholders: &BTreeSet<String>,
+) -> Result<()> {
+    if !is_number_or_placeholder(val, placeholders) {
         bail!(
             "'{key}' takes the number to compare with, such as 3, 0.5 or a quantity such as 2Gi, \
              got {val:?}"
@@ -749,7 +775,29 @@ fn validate_bound(map: &yaml_serde::Mapping, val: &Value, key: &str) -> Result<(
     reject_siblings(map, key)
 }
 
-fn validate_between(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
+fn val_is_placeholder(val: &Value, placeholders: &BTreeSet<String>) -> bool {
+    val.as_str().is_some_and(|text| placeholders.contains(text))
+}
+
+fn validate_between(
+    map: &yaml_serde::Mapping,
+    val: &Value,
+    placeholders: &BTreeSet<String>,
+) -> Result<()> {
+    // A placeholder bound has no value to order, so only its type is checked.
+    if let Some([low, high]) = val.as_sequence().map(Vec::as_slice)
+        && (val_is_placeholder(low, placeholders) || val_is_placeholder(high, placeholders))
+    {
+        if !is_number_or_placeholder(low, placeholders)
+            || !is_number_or_placeholder(high, placeholders)
+        {
+            bail!(
+                "'{BETWEEN_KEY}' takes the lowest and the highest value allowed as two numbers, \
+                 [low, high], got {val:?}"
+            );
+        }
+        return reject_siblings(map, BETWEEN_KEY);
+    }
     let bounds: Option<Vec<f64>> = val.as_sequence().and_then(|bounds| {
         bounds
             .iter()
@@ -771,7 +819,11 @@ fn validate_between(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
 
 /// Each claim is checked here, so a misspelt key or a `value:` holding a text matcher fails at load
 /// rather than polling to the deadline.
-fn validate_metric(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
+fn validate_metric(
+    map: &yaml_serde::Mapping,
+    val: &Value,
+    placeholders: &BTreeSet<String>,
+) -> Result<()> {
     let claims: Vec<&Value> = match val {
         Value::Sequence(claims) if claims.is_empty() => {
             bail!("'{METRIC_KEY}' is an empty list, so it claims nothing")
@@ -819,7 +871,7 @@ fn validate_metric(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
                         | Directive::Le
                         | Directive::Between
                 ),
-                None => crate::assertion::number(value).is_some(),
+                None => is_number_or_placeholder(value, placeholders),
             };
             if !numeric {
                 bail!(

@@ -78,7 +78,7 @@ pub fn render(
         }
         let mut values = crate::template::bind_placeholders(scenario, task, "");
         values.extend(crate::template::var_placeholders(task, ""));
-        let renderer = renderer.with_vars(&values);
+        let renderer = renderer.with_placeholder_vars(&values);
         for step in &task.steps {
             if let Some(account) = step.service_account() {
                 let _ = writeln!(out, "# as: {account}");

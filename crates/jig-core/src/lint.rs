@@ -300,7 +300,7 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
         let bound = var_placeholders(task, "");
         let mut values = bind_placeholders(&scenario, task, "");
         values.extend(bound.clone());
-        let renderer = renderer.with_vars(&values);
+        let renderer = renderer.with_placeholder_vars(&values);
         if let Some(condition) = &task.if_condition
             && let Err(error) = renderer.evaluate_condition(condition)
         {
@@ -311,7 +311,7 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
         }
         let mut other_values = bind_placeholders(&scenario, task, "other ");
         other_values.extend(var_placeholders(task, "other "));
-        let other_cluster = other_cluster.with_vars(&other_values);
+        let other_cluster = other_cluster.with_placeholder_vars(&other_values);
         let paths = PathRenderers {
             renderer: &renderer,
             other_cluster: &other_cluster,

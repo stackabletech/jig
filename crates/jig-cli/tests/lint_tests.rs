@@ -128,6 +128,27 @@ fn a_manifest_reading_vars_is_rendered_and_checked() {
     assert!(!out.contains("`vars` is not defined"), "{out}");
 }
 
+/// A `vars:` binding renders as a placeholder under lint, and a numeric matcher takes it where it
+/// takes a number, since the run compares the value the binding reads. A text bound is still
+/// refused.
+#[test]
+fn a_numeric_matcher_takes_a_bound_value_and_refuses_text() {
+    let (out, ok) = lint("tests/fixtures/clean", &[]);
+    assert!(
+        ok,
+        "'$jig/gt' and '$jig/between' with vars: bounds lint clean: {out}"
+    );
+
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains(
+            "task 'compare-with-text', text-bound.yaml: in YAML document 1: '$jig/gt' takes the \
+             number to compare with"
+        ),
+        "{out}"
+    );
+}
+
 /// Parsing the scenario checks its inline templates, and only lint opens the files they name. A
 /// bound value renders as a placeholder, as a `vars:` binding does.
 #[test]

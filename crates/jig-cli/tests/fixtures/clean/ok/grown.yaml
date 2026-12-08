@@ -1,0 +1,10 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: demo
+  labels:
+    jig.stackable.tech/assertion: match
+  generation: {$jig/gt: "{{ vars.before }}"}
+status:
+  observedGeneration: {$jig/gt: {{ vars.before }}}
+  replicas: {$jig/between: ["{{ vars.before }}", "{{ vars.ceiling }}"]}

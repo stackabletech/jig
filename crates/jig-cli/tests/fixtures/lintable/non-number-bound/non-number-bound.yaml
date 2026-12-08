@@ -1,0 +1,6 @@
+tasks:
+  - id: compare-with-text
+    vars:
+      before: {apiVersion: apps/v1, kind: StatefulSet, name: demo, field: metadata.generation}
+    steps:
+      - manifests: text-bound.yaml

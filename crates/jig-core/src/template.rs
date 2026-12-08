@@ -30,6 +30,11 @@ pub struct TemplateRenderer {
     /// file several cases share reads it on purpose, so it counts as declared.
     dimension_names: BTreeSet<String>,
     const_names: BTreeSet<String>,
+
+    /// The stand-ins [`Self::with_placeholder_vars`] bound for values only a cluster has. A
+    /// manifest checked without a cluster accepts one wherever a number is expected, since the run
+    /// renders the real value there.
+    placeholders: BTreeSet<String>,
 }
 
 impl TemplateRenderer {
@@ -46,6 +51,7 @@ impl TemplateRenderer {
             names: Vec::new(),
             dimension_names: dimensions.keys().cloned().collect(),
             const_names: consts.keys().cloned().collect(),
+            placeholders: BTreeSet::new(),
         };
         renderer.bind("namespace", namespace);
         renderer.bind("namespaces", &BTreeMap::<String, String>::new());
@@ -93,6 +99,19 @@ impl TemplateRenderer {
         let mut next = self.clone();
         next.bind("vars", &sorted(vars));
         next
+    }
+
+    /// [`Self::with_vars`] for rendering without a cluster: `vars` holds stand-ins such as
+    /// [`var_placeholders`] makes, which [`crate::manifest`] then accepts where a number is
+    /// expected.
+    pub fn with_placeholder_vars(&self, vars: &std::collections::HashMap<String, String>) -> Self {
+        let mut next = self.with_vars(vars);
+        next.placeholders.extend(vars.values().cloned());
+        next
+    }
+
+    pub(crate) fn placeholders(&self) -> &BTreeSet<String> {
+        &self.placeholders
     }
 
     /// A copy of this renderer with `{{ namespaces.<name> }}` for each of the case's `namespaces:`,
