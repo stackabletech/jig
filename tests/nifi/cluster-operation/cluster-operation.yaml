@@ -81,9 +81,8 @@ tasks:
   #
   # A reconcile re-applies every object, so one still running, or still due, when an object is
   # deleted recreates it whether or not the operator watches its kind. Each deletion therefore starts
-  # from a quiet operator: every StatefulSet rolled out, then a pause longer than one reconcile. That
-  # wait is shell, because jig cannot assert "rolled out", which compares a StatefulSet's fields with
-  # each other.
+  # from a quiet operator: every StatefulSet rolled out (`rolled-out-assert.yaml`), held for longer
+  # than one reconcile.
   #
   # The kinds whose recreation sets off further reconciles go last, so every other kind is judged
   # before any of that starts: a recreated ConfigMap makes the restarter roll the StatefulSets, a
@@ -108,9 +107,9 @@ tasks:
     timeout: 30m
     steps:
       - manifests: owned-assert.yaml
-      - run: &settle >-
-          kubectl -n {{ namespace }} rollout status statefulset
-          -l app.kubernetes.io/instance=test-nifi && sleep 5
+      - &settle
+        manifests: rolled-out-assert.yaml
+        remains: 5s
       - delete:
           apiVersion: policy/v1
           kind: PodDisruptionBudget
@@ -124,22 +123,22 @@ tasks:
                 name: test-nifi
                 controller: true
         recreated: 30s
-      - run: *settle
+      - *settle
       - delete: {apiVersion: rbac.authorization.k8s.io/v1, kind: RoleBinding, metadata: *owned}
         recreated: 30s
-      - run: *settle
+      - *settle
       - delete: {apiVersion: v1, kind: Service, metadata: *owned}
         recreated: 30s
-      - run: *settle
+      - *settle
       - delete: {apiVersion: v1, kind: ServiceAccount, metadata: *owned}
         recreated: 30s
-      - run: *settle
+      - *settle
       - delete: {apiVersion: apps/v1, kind: StatefulSet, metadata: *owned}
         recreated: 30s
-      - run: *settle
+      - *settle
       - delete: {apiVersion: v1, kind: ConfigMap, metadata: *owned}
         recreated: 30s
-      - run: *settle
+      - *settle
       - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: *owned}
         recreated: 30s
       - manifests: running-assert.yaml
