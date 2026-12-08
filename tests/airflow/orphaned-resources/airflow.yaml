@@ -84,6 +84,27 @@ status:
 # The controls for webserver-gone.yaml and default-replaced.yaml: an object the operator names
 # differently would otherwise pass there as absent.
 apiVersion: v1
+kind: Pod
+metadata:
+  name: airflow-webserver-default-0
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: airflow-worker-default-0
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: airflow-worker-default-1
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: v1
 kind: ConfigMap
 metadata:
   name: airflow-webserver-default
