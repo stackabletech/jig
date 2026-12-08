@@ -9,4 +9,5 @@ consts:
 tasks:
   - id: noop
     steps:
-      - run: "true"
+      # Echoes its combination, so a test can see which one `--set` selected.
+      - run: "echo flavour={{ dimensions.flavour }},product_version={{ dimensions.product_version.version }},use_tls={{ dimensions.use_tls }}"

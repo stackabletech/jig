@@ -29,6 +29,11 @@ pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
 /// suite declaring a huge matrix is refused rather than expanded.
 pub const MAX_COMBINATIONS: u128 = 10_000;
 
+/// The most combinations all cases together may have under `--all`, checked the same way. Every
+/// case counts at least one, so this also bounds the number of cases. The largest suites have a
+/// few dozen.
+pub const MAX_TOTAL_COMBINATIONS: u128 = 20_000;
+
 #[derive(Debug, Serialize)]
 pub struct Description {
     pub schema: u32,
@@ -135,7 +140,8 @@ pub struct Flag {
 ///
 /// Fails on a file that resolves outside `test_directory` (the default `jig.yaml` and every scenario
 /// file, symbolic links followed), on a file larger than [`MAX_FILE_BYTES`], and on a case with more
-/// than [`MAX_COMBINATIONS`] combinations under `--all`. `run_flags` is left empty.
+/// than [`MAX_COMBINATIONS`] combinations under `--all`, and on a suite of more than
+/// [`MAX_TOTAL_COMBINATIONS`] in all. `run_flags` is left empty.
 pub fn describe(test_directory: &Path, config: Option<&Path>) -> Result<Description> {
     let root = test_directory.canonicalize().with_context(|| {
         format!(
@@ -155,11 +161,18 @@ pub fn describe(test_directory: &Path, config: Option<&Path>) -> Result<Descript
 
     let cases = discover_test_cases(test_directory)?;
     let mut scenarios = Vec::new();
+    let mut total: u128 = 0;
     for case in &cases {
         check_inside(&root, &case.scenario_file)?;
         check_size(&case.scenario_file)?;
         let scenario = Scenario::from_file(&case.scenario_file)?;
-        check_bound(&config, &case.name, &scenario)?;
+        total = total.saturating_add(check_bound(&config, &case.name, &scenario)?);
+        if total > MAX_TOTAL_COMBINATIONS {
+            bail!(
+                "the suite has more than {MAX_TOTAL_COMBINATIONS} combinations under --all, which \
+                 describe refuses to expand"
+            );
+        }
         scenarios.push(scenario);
     }
 
@@ -377,9 +390,9 @@ fn check_size(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Refuses a case whose combinations under `--all` would exceed [`MAX_COMBINATIONS`], from the
-/// number of values of each dimension it declares, before anything is expanded.
-fn check_bound(config: &Config, case: &str, scenario: &Scenario) -> Result<()> {
+/// The most combinations the case can have under `--all`, from the number of values of each
+/// dimension it declares, before anything is expanded. Refuses one above [`MAX_COMBINATIONS`].
+fn check_bound(config: &Config, case: &str, scenario: &Scenario) -> Result<u128> {
     let mut bound: u128 = 1;
     for dimension in &scenario.dimensions {
         let values = match (&dimension.selector, config.dimensions.get(&dimension.name)) {
@@ -394,5 +407,5 @@ fn check_bound(config: &Config, case: &str, scenario: &Scenario) -> Result<()> {
             );
         }
     }
-    Ok(())
+    Ok(bound)
 }

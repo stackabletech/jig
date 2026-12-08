@@ -2624,9 +2624,10 @@ It refuses, with exit code 2 and nothing on stdout:
 - a scenario file or the default `jig.yaml` that resolves outside the test directory, as a symbolic link can;
 - a file larger than 1 MiB;
 - a case with more than 10000 combinations under `--all`, counted from the values of its dimensions before any is built;
+- a suite with more than 20000 combinations under `--all` in all its cases, counted the same way;
 - YAML whose aliases expand past the parser's limit.
 
-A `--config` file is the caller's choice and is read wherever it is.
+A `--config` file is read wherever it is, without the containment check, so a caller running describe on a suite it does not trust must not take that path from the suite.
 
 The document has these fields:
 
@@ -2642,7 +2643,7 @@ The document has these fields:
   - `default_combination` is the one a plain run picks, `""` for a case without dimensions and `null` when a plain run does not run the case;
   - `all_combinations` lists every combination `--all` runs.
 
-  Each combination is the exact value `--set` takes, as [`jig list cases`](#jig-list-cases) prints it.
+  Each combination is the exact value `--set` takes to select it, as [`jig list cases --expanded`](#jig-list-cases) prints it, except that a case without dimensions has `""` where the listing shows `(no dimensions)`.
 - **`run_flags`**: every `jig run` flag, read from its definition: `long`, `value_name` (`null` for a switch), whether it is `repeatable`, its `default`, its `possible_values`, its `help` and the `heading` `jig run --help` groups it under.
 
 Takes `--config`, `--test-directory`.

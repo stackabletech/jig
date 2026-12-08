@@ -161,6 +161,15 @@ fn the_documents_fields_are_the_schema_1_set() {
             "values"
         ]
     );
+    assert_eq!(keys(&description["operators"][0]), ["name", "version"]);
+    assert_eq!(
+        keys(&case(&description, "wide")["combinations"]),
+        ["all", "plain", "presets"]
+    );
+    assert_eq!(
+        keys(&case(&description, "wide")["dimensions"][0]),
+        ["name", "selector"]
+    );
     assert_eq!(
         keys(&description["presets"][0]),
         ["cases", "name", "others", "set"]
@@ -179,9 +188,68 @@ fn the_documents_fields_are_the_schema_1_set() {
     );
 }
 
-/// The point of the combination strings: each is a `--set` value jig accepts as it is.
+/// `jig list cases --expanded` lists the same combinations, and marks the same default. A case
+/// without dimensions is `""` here and `(no dimensions)` there.
 #[test]
-fn every_listed_combination_is_accepted_by_set() {
+fn the_combinations_are_the_ones_jig_list_cases_lists() {
+    let description = describe(Path::new(FIXTURE));
+    let output = Command::new(env!("CARGO_BIN_EXE_jig"))
+        .args(["list", "cases", "--expanded", "--test-directory", FIXTURE])
+        .output()
+        .expect("jig must be runnable");
+    let listing = String::from_utf8_lossy(&output.stdout);
+
+    let mut listed: Vec<(String, Vec<String>, Option<String>)> = Vec::new();
+    for line in listing.lines() {
+        if let Some(combination) = line.strip_prefix("  ") {
+            if combination.starts_with("jig run") {
+                continue;
+            }
+            let (combination, default) = match combination.strip_suffix("  (default)") {
+                Some(combination) => (combination, true),
+                None => (combination, false),
+            };
+            let combination = if combination == "(no dimensions)" {
+                String::new()
+            } else {
+                combination.to_string()
+            };
+            let (_, combinations, marked) = listed.last_mut().expect("a case header comes first");
+            if default {
+                *marked = Some(combination.clone());
+            }
+            combinations.push(combination);
+        } else if let Some((name, _)) = line.split_once(" (") {
+            listed.push((name.to_string(), Vec::new(), None));
+        }
+    }
+
+    let described: Vec<(String, Vec<String>, Option<String>)> = description["cases"]
+        .as_array()
+        .expect("cases")
+        .iter()
+        .map(|case| {
+            (
+                case["name"].as_str().expect("name").to_string(),
+                case["all_combinations"]
+                    .as_array()
+                    .expect("combinations")
+                    .iter()
+                    .map(|c| c.as_str().expect("a string").to_string())
+                    .collect(),
+                case["default_combination"]
+                    .as_str()
+                    .map(ToString::to_string),
+            )
+        })
+        .collect();
+    assert_eq!(described, listed, "{listing}");
+}
+
+/// The point of the combination strings: `--set <string>` selects exactly that combination. The
+/// fixture's cases echo their dimensions, so the rendered command shows which one was selected.
+#[test]
+fn set_with_a_listed_combination_selects_that_combination() {
     let description = describe(Path::new(FIXTURE));
 
     for case in description["cases"].as_array().expect("cases") {
@@ -194,11 +262,20 @@ fn every_listed_combination_is_accepted_by_set() {
                 command.args(["--set", combination]);
             }
             let output = command.output().expect("jig must be runnable");
+            let rendered = String::from_utf8_lossy(&output.stdout);
             assert!(
                 output.status.success(),
                 "{name} --set {combination}: {}",
                 String::from_utf8_lossy(&output.stderr)
             );
+            if !combination.is_empty() {
+                assert!(
+                    rendered
+                        .lines()
+                        .any(|line| line == format!("echo {combination}")),
+                    "{name} --set {combination} rendered:\n{rendered}"
+                );
+            }
         }
     }
 }
@@ -380,6 +457,47 @@ fn a_huge_matrix_is_refused_without_being_expanded() {
 
     assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("more than 10000 combinations"), "{stderr}");
+    assert!(started.elapsed() < Duration::from_secs(10));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Each case stays under the per-case bound, and together they exceed the suite's.
+#[test]
+fn many_cases_just_under_the_bound_are_refused_together() {
+    let root = scratch("many-cases");
+    let mut dimensions = String::new();
+    let mut used = String::new();
+    for i in 0..13 {
+        write!(
+            dimensions,
+            "  d{i}:\n    values: [\"a\", \"b\"]\n    default: \"a\"\n"
+        )
+        .expect("writing to a String cannot fail");
+        writeln!(used, "  - d{i}").expect("writing to a String cannot fail");
+    }
+    std::fs::write(
+        root.join("suite/jig.yaml"),
+        format!("dimensions:\n{dimensions}"),
+    )
+    .expect("jig.yaml");
+    for case in ["one", "two", "three"] {
+        std::fs::create_dir_all(root.join("suite").join(case)).expect("case directory");
+        std::fs::write(
+            root.join("suite").join(case).join(format!("{case}.yaml")),
+            format!("dimensions:\n{used}tasks:\n  - id: noop\n    steps:\n      - run: \"true\"\n"),
+        )
+        .expect("scenario");
+    }
+
+    let started = Instant::now();
+    let output = describe_output(&root.join("suite"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("the suite has more than 20000 combinations"),
+        "{stderr}"
+    );
     assert!(started.elapsed() < Duration::from_secs(10));
     let _ = std::fs::remove_dir_all(root);
 }

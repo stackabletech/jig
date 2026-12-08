@@ -5,4 +5,4 @@ dimensions:
 tasks:
   - id: noop
     steps:
-      - run: "true"
+      - run: "echo flavour={{ dimensions.flavour }},product_version={{ dimensions.product_version.version }}"
