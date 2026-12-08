@@ -5,6 +5,12 @@
 #
 # Six combinations. Authentication and TLS are one dimension, `client_security`, because
 # authentication does nothing without TLS. See the comment in jig.yaml.
+known_defect:
+  ref: "trino-operator: internal TLS is configured but not enforced, tracked internally"
+  reason: with internal TLS the nodes still announce http:// URIs, which check_internal_https.sh refuses
+  if: dimensions.use_internal_tls
+  task: check-internal-tls
+
 dimensions:
   # Newest only: this is about the operator's TLS wiring, which does not vary by Trino version.
   - trino_version: last
