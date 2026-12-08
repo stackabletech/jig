@@ -1,9 +1,9 @@
 # The discovery ConfigMap of a Druid serving TLS names URLs a client can use over TLS.
 #
-# **Red against druid-operator 26.11.0 and main as of 2026-12-07.** The operator writes `druid://`
-# for the SQLAlchemy URL and `http://` for Avatica whatever TLS says, while the port it writes is the
-# router's TLS port, where plain HTTP gets no answer. The case claims the fix, so it turns green when
-# the operator picks the schemes from the TLS setting.
+# The defect `known_defect` names: the operator writes `druid://` for the SQLAlchemy URL and
+# `http://` for Avatica whatever TLS says, while the port it writes is the router's TLS port, where
+# plain HTTP gets no answer. The case claims the fix, so it passes unexpectedly once the operator
+# picks the schemes from the TLS setting.
 #
 # The router address is asserted first, as the control: a ConfigMap that is missing or names
 # another host fails there, before the schemes are looked at.
@@ -11,6 +11,11 @@
 # The cluster only has to be reconciled, not healthy: the operator writes the discovery ConfigMap
 # from the router's Listener. So the deep storage is a placeholder HDFS ConfigMap, the metadata
 # database is Derby, and nothing waits for the processes.
+known_defect:
+  ref: "druid-operator: discovery URLs name plain HTTP on the TLS port, tracked internally"
+  reason: the discovery ConfigMap has druid:// and http:// URLs for the router's TLS port
+  task: check-schemes
+
 dimensions:
   - druid_version: last
   - zookeeper_version: last

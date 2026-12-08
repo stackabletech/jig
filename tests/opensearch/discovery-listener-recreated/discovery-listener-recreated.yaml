@@ -1,11 +1,11 @@
 # The discovery ConfigMap outlives its Listener being recreated.
 #
-# **Red against opensearch-operator 26.11.0 and main as of 2026-12-08.** While the discovery Listener
-# has no address the operator builds no discovery ConfigMap and deletes the existing one as orphaned.
-# A recreated NodePort Listener gets an address only when a pod mounts it again, and the cluster
-# managers keep running, so the ConfigMap stays gone until they restart. Every client that reads it,
-# OpenSearch Dashboards among them, loses the cluster's address in that window. The case claims the
-# fix, so it turns green when the operator keeps the ConfigMap while the Listener has no address.
+# The defect `known_defect` names: while the discovery Listener has no address the operator builds no
+# discovery ConfigMap and deletes the existing one as orphaned. A recreated NodePort Listener gets an
+# address only when a pod mounts it again, and the cluster managers keep running, so the ConfigMap
+# stays gone until they restart. Every client that reads it, OpenSearch Dashboards among them, loses
+# the cluster's address in that window. The case claims the fix, so it passes unexpectedly once the
+# operator keeps the ConfigMap while the Listener has no address.
 #
 # The claim: after the discovery Listener alone is deleted and recreated by the operator, the
 # discovery ConfigMap exists and keeps existing for a minute. A minute is several reconciles, and
@@ -18,6 +18,11 @@
 # The cluster only has to be reconciled: one node, the security plugin off, nothing written to it.
 #
 # opensearch_version: the whole case runs on it. Nothing reads it back.
+known_defect:
+  ref: "opensearch-operator: a recreated discovery Listener deletes the discovery ConfigMap, tracked internally"
+  reason: the discovery ConfigMap is gone after its Listener is recreated
+  task: check-discovery
+
 dimensions:
   - opensearch_version: last
 
