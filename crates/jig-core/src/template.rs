@@ -102,7 +102,7 @@ impl TemplateRenderer {
     }
 
     /// [`Self::with_vars`] for rendering without a cluster: `vars` holds stand-ins such as
-    /// [`var_placeholders`] makes, which [`crate::manifest`] then accepts where a number is
+    /// `var_placeholders` makes, which [`crate::manifest`] then accepts where a number is
     /// expected.
     pub fn with_placeholder_vars(&self, vars: &std::collections::HashMap<String, String>) -> Self {
         let mut next = self.with_vars(vars);
