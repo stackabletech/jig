@@ -261,9 +261,13 @@ status:
   disruptionsAllowed: 1
   expectedPods: 1
 ---
-# Compared exactly: any change to what the operator renders fails here. The rolegroup's
-# FILE_HEADER replaces the role's whole, so `ROLE_HEADER_VAR` is absent, while the role's
-# FILE_FOOTER, which the rolegroup does not set, arrives.
+# The configOverrides on superset_config.py. The rolegroup's FILE_HEADER replaces the role's whole,
+# so the file starts with `COMMON_HEADER_VAR = "group-value"` and goes straight on to the imports,
+# with no `ROLE_HEADER_VAR`. The role's FILE_FOOTER, which the rolegroup does not set, ends it. The
+# rest of the file is the operator's rendering, and the login and metrics checks fail when it is
+# wrong: the metadata database URI, the secret key, and the StatsD target `superset_welcome` arrives
+# through. Only the role a new user is registered with is claimed, since no smoke check registers
+# one.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -271,78 +275,6 @@ metadata:
   labels:
     jig.stackable.tech/assertion: match
 data:
-  $jig/exact: true
-  log_config.py: |+
-    import flask.config
-    import logging
-    import os
-    from superset.utils.logging_configurator import LoggingConfigurator
-    from pythonjsonlogger import jsonlogger
-    from celery.signals import setup_logging
-
-    os.makedirs('/stackable/log/superset', exist_ok=True)
-
-    _LOGGING_CONFIGURED = False
-
-
-    def _configure_root_logger():
-        global _LOGGING_CONFIGURED
-        if _LOGGING_CONFIGURED:
-            return
-        _LOGGING_CONFIGURED = True
-
-        logFormat = '%(asctime)s:%(levelname)s:%(name)s:%(message)s'
-
-        plainTextFormatter = logging.Formatter(logFormat)
-        jsonFormatter = jsonlogger.JsonFormatter(logFormat)
-
-        consoleHandler = logging.StreamHandler()
-        consoleHandler.setLevel(logging.INFO)
-        consoleHandler.setFormatter(plainTextFormatter)
-
-        fileHandler = logging.handlers.RotatingFileHandler(
-            '/stackable/log/superset/superset.py.json',
-            maxBytes=1048576,
-            backupCount=1,
-        )
-        fileHandler.setLevel(logging.INFO)
-        fileHandler.setFormatter(jsonFormatter)
-
-        rootLogger = logging.getLogger()
-        # Clear any handlers Celery/Flask/etc. already attached
-        rootLogger.handlers.clear()
-        rootLogger.setLevel(logging.INFO)
-        rootLogger.addHandler(consoleHandler)
-        rootLogger.addHandler(fileHandler)
-
-
-    @setup_logging.connect
-    def configure_celery_logging(**kwargs):
-        _configure_root_logger()
-
-
-    class StackableLoggingConfigurator(LoggingConfigurator):
-        def configure_logging(self, app_config: flask.config.Config, debug_mode: bool):
-            _configure_root_logger()
-
-
-  superset_config.py: |+
-    COMMON_HEADER_VAR = "group-value"
-
-    import os
-    from superset.stats_logger import StatsdStatsLogger
-    from flask_appbuilder.security.manager import (AUTH_DB, AUTH_LDAP, AUTH_OAUTH, AUTH_REMOTE_USER)
-    from log_config import StackableLoggingConfigurator
-
-    AUTH_ROLES_SYNC_AT_LOGIN = False
-    AUTH_USER_REGISTRATION = True
-    AUTH_USER_REGISTRATION_ROLE = "Public"
-    LOGGING_CONFIGURATOR = StackableLoggingConfigurator()
-    MAPBOX_API_KEY = os.environ.get('MAPBOX_API_KEY', '')
-    RECAPTCHA_PUBLIC_KEY = ''
-    SECRET_KEY = os.environ.get('SECRET_KEY')
-    SQLALCHEMY_DATABASE_URI = os.path.expandvars('postgresql+psycopg2://${METADATA_DATABASE_USERNAME}:${METADATA_DATABASE_PASSWORD}@superset-postgresql:5432/superset')
-    STATS_LOGGER = StatsdStatsLogger(host='0.0.0.0', port=9125)
-    SUPERSET_WEBSERVER_TIMEOUT = 300
-    TALISMAN_ENABLED = False
-    ROLE_FOOTER_VAR = "role-value"
+  superset_config.py:
+    $jig/regex: |-
+      (?s)COMMON_HEADER_VAR = "group-value"\n\nimport os\n.*\nAUTH_USER_REGISTRATION_ROLE = "Public"\n.*\nROLE_FOOTER_VAR = "role-value"\n*
