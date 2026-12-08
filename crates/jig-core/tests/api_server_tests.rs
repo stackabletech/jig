@@ -411,3 +411,89 @@ async fn a_request_answered_with_503_gives_up_within_seconds() {
         "one request and three retries"
     );
 }
+
+/// A group that prefers a version serving only some of its kinds, as trino.stackable.tech does.
+const TRINO_GROUPS: &str = r#"{"kind":"APIGroupList","apiVersion":"v1","groups":[
+  {"name":"trino.stackable.tech","versions":[{"groupVersion":"trino.stackable.tech/v1alpha2","version":"v1alpha2"},{"groupVersion":"trino.stackable.tech/v1alpha1","version":"v1alpha1"}],"preferredVersion":{"groupVersion":"trino.stackable.tech/v1alpha2","version":"v1alpha2"}}
+]}"#;
+const TRINO_V1ALPHA2: &str = r#"{"kind":"APIResourceList","apiVersion":"v1","groupVersion":"trino.stackable.tech/v1alpha2","resources":[{"name":"trinocatalogs","singularName":"trinocatalog","namespaced":true,"kind":"TrinoCatalog","verbs":["delete","deletecollection","get","list","patch","create","update","watch"]}]}"#;
+const TRINO_V1ALPHA1: &str = r#"{"kind":"APIResourceList","apiVersion":"v1","groupVersion":"trino.stackable.tech/v1alpha1","resources":[{"name":"trinoclusters","singularName":"trinocluster","namespaced":true,"kind":"TrinoCluster","verbs":["delete","deletecollection","get","list","patch","create","update","watch"]},{"name":"trinocatalogs","singularName":"trinocatalog","namespaced":true,"kind":"TrinoCatalog","verbs":["delete","deletecollection","get","list","patch","create","update","watch"]}]}"#;
+const CORE_V1_EMPTY: &str =
+    r#"{"kind":"APIResourceList","apiVersion":"v1","groupVersion":"v1","resources":[]}"#;
+const TRINO_CLUSTERS: &str = r#"{"kind":"TrinoClusterList","apiVersion":"trino.stackable.tech/v1alpha1","metadata":{"resourceVersion":"1"},"items":[{"apiVersion":"trino.stackable.tech/v1alpha1","kind":"TrinoCluster","metadata":{"name":"trino","namespace":"ns"}}]}"#;
+const NO_TRINO_CATALOGS: &str = r#"{"kind":"TrinoCatalogList","apiVersion":"trino.stackable.tech/v1alpha2","metadata":{"resourceVersion":"1"},"items":[]}"#;
+
+fn trino_answer(method: &str, path: &str) -> Option<(&'static str, &'static str)> {
+    if method != "GET" {
+        return None;
+    }
+    match path {
+        "/apis" => Some(("200 OK", TRINO_GROUPS)),
+        "/api/v1" => Some(("200 OK", CORE_V1_EMPTY)),
+        "/apis/trino.stackable.tech/v1alpha2" => Some(("200 OK", TRINO_V1ALPHA2)),
+        "/apis/trino.stackable.tech/v1alpha1" => Some(("200 OK", TRINO_V1ALPHA1)),
+        "/apis/trino.stackable.tech/v1alpha1/namespaces/ns/trinoclusters" => {
+            Some(("200 OK", TRINO_CLUSTERS))
+        }
+        "/apis/trino.stackable.tech/v1alpha2/namespaces/ns/trinocatalogs" => {
+            Some(("200 OK", NO_TRINO_CATALOGS))
+        }
+        _ => None,
+    }
+}
+
+/// The same group as aggregated discovery describes it, as an API server from 1.26 on answers a
+/// full discovery. The first version listed is the preferred one.
+const TRINO_AGGREGATED: &str = r#"{"kind":"APIGroupDiscoveryList","apiVersion":"apidiscovery.k8s.io/v2","metadata":{},"items":[
+  {"metadata":{"name":"trino.stackable.tech"},"versions":[
+    {"version":"v1alpha2","freshness":"Current","resources":[{"resource":"trinocatalogs","responseKind":{"group":"trino.stackable.tech","version":"v1alpha2","kind":"TrinoCatalog"},"scope":"Namespaced","singularResource":"trinocatalog","verbs":["delete","get","list"]}]},
+    {"version":"v1alpha1","freshness":"Current","resources":[
+      {"resource":"trinoclusters","responseKind":{"group":"trino.stackable.tech","version":"v1alpha1","kind":"TrinoCluster"},"scope":"Namespaced","singularResource":"trinocluster","verbs":["delete","get","list"]},
+      {"resource":"trinocatalogs","responseKind":{"group":"trino.stackable.tech","version":"v1alpha1","kind":"TrinoCatalog"},"scope":"Namespaced","singularResource":"trinocatalog","verbs":["delete","get","list"]}]}
+  ]}
+]}"#;
+const CORE_AGGREGATED: &str = r#"{"kind":"APIGroupDiscoveryList","apiVersion":"apidiscovery.k8s.io/v2","metadata":{},"items":[]}"#;
+
+fn trino_answer_aggregated(method: &str, path: &str) -> Option<(&'static str, &'static str)> {
+    match (method, path) {
+        ("GET", "/apis") => Some(("200 OK", TRINO_AGGREGATED)),
+        ("GET", "/api") => Some(("200 OK", CORE_AGGREGATED)),
+        _ => trino_answer(method, path),
+    }
+}
+
+/// Teardown and `jig cleanup` delete the Stackable objects of every kind this returns, so a kind
+/// the preferred version does not serve would be left to its operator, which recreates what the
+/// sweep deletes.
+#[tokio::test]
+async fn discover_kinds_includes_a_kind_the_preferred_version_does_not_serve() {
+    let (url, _, _) = fake_api_server_answering(true, trino_answer).await;
+
+    let mut kinds = reactor(&url)
+        .discover_kinds("stackable.tech")
+        .await
+        .expect("discovery must succeed");
+    kinds.sort_by(|a, b| a.kind.cmp(&b.kind));
+
+    assert_eq!(
+        kinds,
+        [
+            KindRef::new("trino.stackable.tech/v1alpha2", "TrinoCatalog"),
+            KindRef::new("trino.stackable.tech/v1alpha1", "TrinoCluster"),
+        ]
+    );
+}
+
+/// What decides whether a kept namespace is empty, and what `--dump-dir` saves, reads the same
+/// kinds.
+#[tokio::test]
+async fn namespace_contents_lists_a_kind_the_preferred_version_does_not_serve() {
+    let (url, _, _) = fake_api_server_answering(true, trino_answer_aggregated).await;
+
+    let contents = reactor(&url)
+        .namespace_contents("ns")
+        .await
+        .expect("listing must succeed");
+
+    assert_eq!(contents, ["TrinoCluster/trino"]);
+}

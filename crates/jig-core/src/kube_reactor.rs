@@ -20,7 +20,7 @@ use kube::{
         PostParams, TypeMeta,
     },
     client::{ClientBuilder, retry::RetryPolicy},
-    discovery::{self, Discovery, Scope, verbs},
+    discovery::{self, ApiCapabilities, ApiGroup, Discovery, Scope, verbs},
 };
 use tokio::sync::Semaphore;
 use tower::{buffer::BufferLayer, retry::RetryLayer};
@@ -148,7 +148,7 @@ impl KubeReactor {
         let discovery = self.full_discovery().await?;
         let mut kinds = Vec::new();
         for group in discovery.groups() {
-            for (ar, caps) in group.recommended_resources() {
+            for (ar, caps) in resources_of(group) {
                 if caps.scope == Scope::Namespaced
                     && caps.supports_operation(verbs::LIST)
                     && ar.kind != "Event"
@@ -165,7 +165,7 @@ impl KubeReactor {
         let discovery = self.full_discovery().await?;
         let mut kinds = Vec::new();
         for group in discovery.groups() {
-            for (ar, caps) in group.recommended_resources() {
+            for (ar, caps) in resources_of(group) {
                 if caps.scope == Scope::Cluster
                     && caps.supports_operation(verbs::LIST)
                     && caps.supports_operation(verbs::DELETE)
@@ -676,7 +676,7 @@ impl Reactor for KubeReactor {
             if !group.name().ends_with(group_suffix) {
                 continue;
             }
-            for (ar, caps) in group.recommended_resources() {
+            for (ar, caps) in resources_of(group) {
                 if caps.scope != Scope::Namespaced || !caps.supports_operation(verbs::DELETE) {
                     continue;
                 }
@@ -1382,6 +1382,27 @@ impl KubeReactor {
             .remove(&(api_version.to_string(), kind.to_string()));
         self.discover(api_version, kind).await.map(|_| ())
     }
+}
+
+/// Every resource of `group`, each kind once: at the group's preferred version where that version
+/// serves the kind, otherwise at the most stable version that does.
+///
+/// The preferred version alone misses kinds, because a group can move some kinds to a new version
+/// before the others: trino.stackable.tech prefers v1alpha2, which serves only TrinoCatalog, and
+/// serves TrinoCluster at v1alpha1 alone.
+fn resources_of(group: &ApiGroup) -> Vec<(ApiResource, ApiCapabilities)> {
+    let preferred = group.preferred_version_or_latest();
+    let mut kinds = std::collections::HashSet::new();
+    let mut resources = Vec::new();
+    // `versions` lists the most stable first.
+    for version in std::iter::once(preferred).chain(group.versions().filter(|v| *v != preferred)) {
+        for (ar, caps) in group.versioned_resources(version) {
+            if kinds.insert(ar.kind.clone()) {
+                resources.push((ar, caps));
+            }
+        }
+    }
+    resources
 }
 
 /// Only a `NotFound` status, which names a missing object. kube's `is_not_found` also accepts any
