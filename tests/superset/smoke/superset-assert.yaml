@@ -266,8 +266,8 @@ status:
 # with no `ROLE_HEADER_VAR`. The role's FILE_FOOTER, which the rolegroup does not set, ends it. The
 # rest of the file is the operator's rendering, and the login and metrics checks fail when it is
 # wrong: the metadata database URI, the secret key, and the StatsD target `superset_welcome` arrives
-# through. Only the role a new user is registered with is claimed, since no smoke check registers
-# one.
+# through. Claimed are what no smoke check exercises: self-registration with its default role, the
+# webserver timeout, and Talisman switched off.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -277,4 +277,4 @@ metadata:
 data:
   superset_config.py:
     $jig/regex: |-
-      (?s)COMMON_HEADER_VAR = "group-value"\n\nimport os\n.*\nAUTH_USER_REGISTRATION_ROLE = "Public"\n.*\nROLE_FOOTER_VAR = "role-value"\n*
+      (?s)COMMON_HEADER_VAR = "group-value"\n\nimport os\n(?:.*\n)?AUTH_USER_REGISTRATION = True\n(?:.*\n)?AUTH_USER_REGISTRATION_ROLE = "Public"\n(?:.*\n)?SUPERSET_WEBSERVER_TIMEOUT = 300\n(?:.*\n)?TALISMAN_ENABLED = False\n(?:.*\n)?ROLE_FOOTER_VAR = "role-value"\n*
