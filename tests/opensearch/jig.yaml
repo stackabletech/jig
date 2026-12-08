@@ -19,7 +19,9 @@ dimensions:
 
   # Whose OpenSearch image the cluster runs: Stackable's, or the OpenSearch project's own
   # (`opensearchproject/opensearch:<version>`), which the operator supports too. Only the cases the
-  # `original_image` preset names list it. Keep `stackable` last, so `last` picks it.
+  # `original_image` preset names list it. Keep `stackable` last, so `last` picks it. `--all` runs
+  # both images for those cases on purpose, as the full matrix, while a plain run and `nightly` use
+  # `stackable`.
   opensearch_image:
     values: ["upstream", "stackable"]
     default: "stackable"
