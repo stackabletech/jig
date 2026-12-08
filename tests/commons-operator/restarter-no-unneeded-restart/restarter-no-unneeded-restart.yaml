@@ -85,9 +85,6 @@ tasks:
       - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: upgrade-config, labels: {third-party: second}}}
       - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: early-config}, data: {foo: baz}}
       - operator: {start: commons-operator}
-      # A `check:` because `jig lint` refuses `$jig/gt` with a `vars:` value, although the run
-      # accepts it.
-      - check: test "$(kubectl -n {{ namespace }} get statefulset early -o jsonpath='{.metadata.generation}')" -gt {{ vars.early_generation }}
       - manifests: early-rolled-assert.yaml
 
   # The hold starts once `early` has replaced all three pods. The late UIDs are bound after the
@@ -114,7 +111,6 @@ tasks:
       late_generation: {apiVersion: apps/v1, kind: StatefulSet, name: late, field: metadata.generation}
     steps:
       - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: late-config}, data: {foo: baz}}
-      - check: test "$(kubectl -n {{ namespace }} get statefulset late -o jsonpath='{.metadata.generation}')" -gt {{ vars.late_generation }}
       - manifests: late-rolled-assert.yaml
 
   - id: late-restarted

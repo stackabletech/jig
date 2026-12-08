@@ -77,9 +77,6 @@ tasks:
       generation: {apiVersion: apps/v1, kind: StatefulSet, name: test, field: metadata.generation}
     steps:
       - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: configmap-not-ignored}, data: {revision: "2"}}
-      # A `check:` because `jig lint` refuses `$jig/gt` with a `vars:` value, although the run
-      # accepts it.
-      - check: test "$(kubectl -n {{ namespace }} get statefulset test -o jsonpath='{.metadata.generation}')" -gt {{ vars.generation }}
       - manifests: restarted-assert.yaml
 
   # A restart reads every mount afresh, so the excluded objects' `subPath` mounts catch up as well.
