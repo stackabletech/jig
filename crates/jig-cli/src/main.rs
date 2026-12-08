@@ -107,6 +107,21 @@ enum Commands {
         what: ListCommands,
     },
 
+    /// Print the suite as one JSON document: its cases, dimensions, presets, operators and `jig run`'s
+    /// flags, for a tool that builds command lines. Reads only files under the test directory,
+    /// executes nothing and needs no cluster
+    #[command(after_help = REFERENCE)]
+    Describe {
+        /// Directory holding jig.yaml and one directory per case (default: the first of ., tests
+        /// and tests/jig that has a jig.yaml)
+        #[arg(long)]
+        test_directory: Option<PathBuf>,
+
+        /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
+
     /// Check every case for problems that need no cluster
     #[command(after_help = REFERENCE)]
     Lint {
@@ -192,7 +207,7 @@ struct RunArgs {
     config: Option<PathBuf>,
 
     /// Run a specific test case
-    #[arg(help_heading = WHAT, long)]
+    #[arg(help_heading = WHAT, long, value_name = "NAME")]
     case: Option<String>,
 
     /// Run all dimension combinations
@@ -200,25 +215,25 @@ struct RunArgs {
     all: bool,
 
     /// Use a named preset (implies --all for unpinned dimensions)
-    #[arg(help_heading = WHAT, long)]
+    #[arg(help_heading = WHAT, long, value_name = "NAME")]
     preset: Option<String>,
 
     /// Set dimension values. Repeatable, and comma-separated so a whole combination from
     /// `jig list cases --expanded` pastes in one go:
     /// --set use_server_tls=true,zookeeper_version=3.9.4
-    #[arg(help_heading = WHAT, long = "set", value_parser = parse_key_value, value_delimiter = ',')]
+    #[arg(help_heading = WHAT, long = "set", value_name = "DIMENSION=VALUE", value_parser = parse_key_value, value_delimiter = ',')]
     sets: Vec<(String, String)>,
 
     /// Add a value jig.yaml does not declare to a dimension's values for this run. Repeatable:
     /// --add zookeeper_version=3.9.7. It runs wherever the run expands the dimension. Add
     /// --set zookeeper_version=3.9.7 to run it alone
-    #[arg(help_heading = WHAT, long = "add", value_parser = parse_key_value)]
+    #[arg(help_heading = WHAT, long = "add", value_name = "DIMENSION=VALUE", value_parser = parse_key_value)]
     adds: Vec<(String, String)>,
 
     /// Give a `type: image` dimension a custom image, for every version or for one:
     /// --image zookeeper_version=oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev or
     /// --image zookeeper_version=3.9.5=<image>, repeatable
-    #[arg(help_heading = WHAT, long = "image", value_parser = parse_key_value)]
+    #[arg(help_heading = WHAT, long = "image", value_name = "DIMENSION=[VERSION=]IMAGE", value_parser = parse_key_value)]
     images: Vec<(String, String)>,
 
     /// The kubeconfig context to run against rather than its current one. Every command the run
@@ -228,12 +243,12 @@ struct RunArgs {
     context: Option<String>,
 
     /// Override a detected cluster fact (repeatable, e.g. --fact openshift=true)
-    #[arg(help_heading = WHAT, long = "fact", value_parser = parse_key_value)]
+    #[arg(help_heading = WHAT, long = "fact", value_name = "FACT=VALUE", value_parser = parse_key_value)]
     facts: Vec<(String, String)>,
 
     /// Install this version of an operator jig.yaml's `operators:` lists, rather than the one it
     /// names. Repeatable: --operator zookeeper=0.0.0-pr123
-    #[arg(help_heading = WHAT, long = "operator", value_parser = parse_key_value, conflicts_with = "skip_release")]
+    #[arg(help_heading = WHAT, long = "operator", value_name = "NAME=VERSION", value_parser = parse_key_value, conflicts_with = "skip_release")]
     operator_versions: Vec<(String, String)>,
 
     /// Leave an operator jig.yaml's `operators:` lists to whatever the cluster runs, such as a
@@ -256,7 +271,7 @@ struct RunArgs {
     shard: Option<jig_core::shard::Shard>,
 
     /// Number of combinations to run at once
-    #[arg(help_heading = HOW, long, default_value = "1", value_parser = parse_parallel)]
+    #[arg(help_heading = HOW, long, value_name = "N", default_value = "1", value_parser = parse_parallel)]
     parallel: usize,
 
     /// Run every selected combination N times, each in its own namespace, to measure a flaky
@@ -265,7 +280,7 @@ struct RunArgs {
     repeat: usize,
 
     /// Default task deadline, for tasks that declare no `timeout:` (e.g. 5m, 30s)
-    #[arg(help_heading = HOW, long, default_value = "5m", value_parser = parse_duration_arg)]
+    #[arg(help_heading = HOW, long, value_name = "DURATION", default_value = "5m", value_parser = parse_duration_arg)]
     timeout: std::time::Duration,
 
     /// Cap every task deadline, including one a case declares for itself (e.g. 2m). For
@@ -274,7 +289,7 @@ struct RunArgs {
     max_timeout: Option<std::time::Duration>,
 
     /// Assertion poll interval (e.g. 5s)
-    #[arg(help_heading = HOW, long, default_value = "5s", value_parser = parse_duration_arg)]
+    #[arg(help_heading = HOW, long, value_name = "DURATION", default_value = "5s", value_parser = parse_duration_arg)]
     poll_interval: std::time::Duration,
 
     /// Stop on first failure
@@ -298,7 +313,7 @@ struct RunArgs {
     cleanup: CleanupArg,
 
     /// Timeout for the ordered teardown, including waiting for the namespace to go (e.g. 10m)
-    #[arg(help_heading = CLEANUP, long, default_value = "10m", value_parser = parse_duration_arg)]
+    #[arg(help_heading = CLEANUP, long, value_name = "DURATION", default_value = "10m", value_parser = parse_duration_arg)]
     cleanup_timeout: std::time::Duration,
 
     /// auto: a live status block when stdout is a terminal. plain: one line per event, which is
@@ -1519,6 +1534,10 @@ async fn run_command() -> anyhow::Result<()> {
             deny_warnings,
             color,
         } => lint(test_directory, config, deny_warnings, color),
+        Commands::Describe {
+            test_directory,
+            config,
+        } => describe(test_directory, config.as_deref()),
         Commands::Docs { topic } => {
             docs(&topic.join(" "));
             Ok(())
@@ -1532,6 +1551,63 @@ async fn run_command() -> anyhow::Result<()> {
             images,
         } => render(&case, config, test_directory, &sets, &adds, &images),
     }
+}
+
+/// `jig describe`.
+fn describe(test_directory: Option<PathBuf>, config: Option<&Path>) -> anyhow::Result<()> {
+    let (test_directory, _) = test_directory_or_search(test_directory);
+    refuse_wrong_test_directory(&test_directory, config);
+    let mut description = jig_core::describe::describe(&test_directory, config)?;
+    description.run_flags = run_flags();
+    outln!("{}", serde_json::to_string_pretty(&description)?);
+    Ok(())
+}
+
+/// `jig run`'s flags, read from their definition so the list cannot fall behind it.
+fn run_flags() -> Vec<jig_core::describe::Flag> {
+    use clap::CommandFactory;
+    let cli = Cli::command();
+    let Some(run) = cli.find_subcommand("run") else {
+        return Vec::new();
+    };
+    run.get_arguments()
+        .filter_map(|arg| {
+            let long = arg.get_long()?;
+            if long == "help" {
+                return None;
+            }
+            let takes_value = arg.get_action().takes_values();
+            Some(jig_core::describe::Flag {
+                long: long.to_string(),
+                value_name: takes_value.then(|| {
+                    arg.get_value_names()
+                        .and_then(|names| names.first())
+                        .map_or_else(|| arg.get_id().as_str().to_uppercase(), ToString::to_string)
+                }),
+                repeatable: matches!(arg.get_action(), clap::ArgAction::Append)
+                    || arg.get_value_delimiter().is_some(),
+                default: Some(
+                    arg.get_default_values()
+                        .iter()
+                        .map(|value| value.to_string_lossy().into_owned())
+                        .collect::<Vec<_>>()
+                        .join(","),
+                )
+                .filter(|default| !default.is_empty()),
+                possible_values: if takes_value {
+                    arg.get_possible_values()
+                } else {
+                    Vec::new()
+                }
+                .iter()
+                .filter(|value| !value.is_hide_set())
+                .map(|value| value.get_name().to_string())
+                .collect(),
+                help: arg.get_help().map_or_default(ToString::to_string),
+                heading: arg.get_help_heading().map(ToString::to_string),
+            })
+        })
+        .collect()
 }
 
 /// `jig docs`.

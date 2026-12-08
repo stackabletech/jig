@@ -49,6 +49,7 @@ jig/
 │   │   │   ├── lib.rs
 │   │   │   ├── config.rs       # Config + Scenario parsing, dimension resolution, discovery
 │   │   │   ├── dag.rs          # DAG building with petgraph, cycle detection
+│   │   │   ├── describe.rs     # `jig describe`: the suite as one JSON document, parsed only
 │   │   │   ├── plan.rs         # What a run will do: the startup block and the expanded listing
 │   │   │   ├── lint.rs         # Everything checkable without a cluster
 │   │   │   ├── preflight.rs    # Checks that need a cluster but run before anything is applied
@@ -97,7 +98,7 @@ jig/
 │   │   │   └── style.rs        # Colour, and whether to use it
 │   │   └── tests/              # Every test is an integration test against the public API
 │   └── jig-cli/                # binary crate: CLI only
-│       ├── src/main.rs         # clap CLI: run, list, lint, render, cleanup
+│       ├── src/main.rs         # clap CLI: run, list, lint, render, describe, docs, cleanup
 │       ├── src/printer.rs      # A case's events to the log, the live block and the report
 │       └── tests/              # The binary end to end, and reference_tests.rs (see above)
 ├── tests/                      # Real test cases (run against cluster)

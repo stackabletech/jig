@@ -1,0 +1,31 @@
+# A fixture for `jig describe`: an image dimension with a custom image, a bool dimension, a plain
+# one, a preset pinning to `last` and one narrowing cases, and a const whose value must not appear.
+consts:
+  admin_password: "fixture-const-value"
+
+dimensions:
+  product_version:
+    type: image
+    values:
+      - "1.0.0"
+      - version: "2.0.0"
+        custom_image: "oci.example.test/product:2.0.0-dev"
+    default: "1.0.0"
+  use_tls:
+    type: bool
+  flavour:
+    values: ["plain", "spicy", "sweet"]
+    default: "plain"
+
+presets:
+  nightly:
+    set:
+      product_version: last
+      use_tls: "true"
+  only_narrow:
+    cases: [narrow]
+    others: last
+
+operators:
+  commons: 0.0.0-dev
+  product: 0.0.0-dev

@@ -1,0 +1,8 @@
+dimensions:
+  - product_version: last
+  - flavour
+
+tasks:
+  - id: noop
+    steps:
+      - run: "true"

@@ -46,6 +46,12 @@ impl Combination {
         }
         set_value(&self.dimensions)
     }
+
+    /// The value `--set` takes to select this combination: [`Self::label`] without the
+    /// [`NO_DIMENSIONS`] stand-in, so empty for a case with no dimensions.
+    pub fn set_value(&self) -> String {
+        set_value(&self.dimensions)
+    }
 }
 
 /// `name=value` pairs joined by `,`, the value `--set` takes. Empty for no dimensions.

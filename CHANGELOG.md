@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `jig describe` prints a suite as one JSON document: its cases with their combination counts and default combinations, dimensions, presets, operators, const names and `jig run`'s flags, for a tool that builds command lines. It only parses the files under the test directory, so it can run on a pull request nobody has reviewed.
+
+### Changed
+
+- `jig run --help` names what `--set`, `--add`, `--image`, `--fact`, `--operator`, `--case`, `--preset`, `--parallel` and the duration flags take, such as `--operator <NAME=VERSION>` and `--timeout <DURATION>`.
+
 ### Fixed
 
 - `jig lint` and `jig render` accept a `vars:` or `bind:` value as the bound of `$jig/gt`, `$jig/ge`, `$jig/lt`, `$jig/le`, `$jig/between` and a `$jig/metric` value, which the run already compared. They refused it as text.

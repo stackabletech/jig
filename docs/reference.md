@@ -2609,6 +2609,44 @@ An `image` dimension shows its custom image beside the version when it has one.
 
 Takes `--config`, `--test-directory`.
 
+### `jig describe`
+
+The suite as one JSON document, for a tool that offers its options and builds `jig run` command lines from them, such as a form that starts a run.
+
+```bash
+jig describe --test-directory tests/zookeeper
+```
+
+It reads only `jig.yaml` and each case's scenario file under the test directory, renders no template, runs no command, reads no manifest or `$jig/fromFile` file, opens no network connection, and nothing in the environment changes what it prints.
+So it can be run on a branch or a pull request nobody has reviewed.
+It refuses, with exit code 2 and nothing on stdout:
+
+- a scenario file or the default `jig.yaml` that resolves outside the test directory, as a symbolic link can;
+- a file larger than 1 MiB;
+- a case with more than 10000 combinations under `--all`, counted from the values of its dimensions before any is built;
+- YAML whose aliases expand past the parser's limit.
+
+A `--config` file is the caller's choice and is read wherever it is.
+
+The document has these fields:
+
+- **`schema`**: the version of this shape. It rises when a field is removed or changes meaning, and not when one is added.
+- **`jig_version`**, **`test_directory`**.
+- **`operators`**: `jig.yaml`'s [`operators:`](#operators-the-sdp-operators-the-suite-needs), each a `name` and `version`.
+- **`dimensions`**: each a `name`, a `type` (`image`, `bool` or `plain`), its `values` in declared order, which is the order `last` counts in, its `default`, the `custom_images` an `image` dimension declares by version, and the cases it is `used_by`.
+- **`presets`**: each a `name`, the dimensions it `set`s, its `others`, and its `cases`, with **`default_preset`** beside them.
+- **`consts`**: the names of `jig.yaml`'s consts, which `--set <name>=<value>` replaces for one run.
+  Their values are left out, since a const may hold a credential a fixture needs.
+- **`cases`**: each a `name`, its `dimensions` with any `selector` such as `last`, whether it is `exclusive`, its own `consts` by name, and its `combinations`:
+  - `plain`, `all` and `presets` say how many combinations a plain `jig run`, `--all` and each `--preset` run;
+  - `default_combination` is the one a plain run picks, `""` for a case without dimensions and `null` when a plain run does not run the case;
+  - `all_combinations` lists every combination `--all` runs.
+
+  Each combination is the exact value `--set` takes, as [`jig list cases`](#jig-list-cases) prints it.
+- **`run_flags`**: every `jig run` flag, read from its definition: `long`, `value_name` (`null` for a switch), whether it is `repeatable`, its `default`, its `possible_values`, its `help` and the `heading` `jig run --help` groups it under.
+
+Takes `--config`, `--test-directory`.
+
 ### `jig docs`
 
 This reference and [the operations page](operations.md), as built into the binary, so they describe the jig that runs rather than the one in a checkout.

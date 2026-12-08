@@ -1,0 +1,6 @@
+exclusive: true
+
+tasks:
+  - id: noop
+    steps:
+      - run: "true"

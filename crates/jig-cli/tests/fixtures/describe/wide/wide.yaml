@@ -1,0 +1,12 @@
+dimensions:
+  - product_version
+  - use_tls
+  - flavour
+
+consts:
+  case_secret: "fixture-case-const-value"
+
+tasks:
+  - id: noop
+    steps:
+      - run: "true"

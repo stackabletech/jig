@@ -69,7 +69,7 @@ fn a_duration_without_a_unit_names_its_flag() {
     let stderr = String::from_utf8_lossy(&output.stderr);
 
     assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
-    assert!(stderr.contains("'--timeout <TIMEOUT>'"), "{stderr}");
+    assert!(stderr.contains("'--timeout <DURATION>'"), "{stderr}");
 }
 
 #[test]
