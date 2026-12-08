@@ -49,7 +49,7 @@ namespace:
       value: privileged
       if: facts.cluster.openshift
 
-# As stackabletech/superset-operator tests/release.yaml. `jig run` installs those the cluster lacks.
+# `jig run` installs those the cluster lacks.
 operators:
   commons: 0.0.0-dev
   secret: 0.0.0-dev
@@ -57,3 +57,5 @@ operators:
   druid: 0.0.0-dev
   superset: 0.0.0-dev
   opa: 0.0.0-dev
+  # druid-connection's Druid keeps its state in a ZookeeperCluster.
+  zookeeper: 0.0.0-dev
