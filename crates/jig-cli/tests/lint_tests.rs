@@ -456,13 +456,14 @@ fn an_if_reading_an_undeclared_name_is_an_error() {
     assert!(!out.contains("task 'suite-dimension'"), "{out}");
 }
 
-/// A marker without a reference cannot be told fixed, and a misspelt name in its `if:` would
-/// silently cover no combination.
+/// A marker without a reference cannot be told fixed, a misspelt name in its `if:` would silently
+/// cover no combination, and a misspelt `task:` would expect a failure no task can have.
 #[test]
-fn a_known_defect_without_a_ref_or_with_a_misspelt_condition_is_an_error() {
+fn a_known_defect_without_a_ref_or_with_a_misspelt_condition_or_task_is_an_error() {
     let (out, _) = lint(BROKEN, &[]);
     for expected in [
         "known-defect-without-ref.yaml: known_defect: missing field `ref`",
+        "'known_defect.task' names 'check-schemas', which is not a task of the case",
         "error  known_defect, 'if: dimensions.verison == \"2.0\"': failed to render template: \
          'dimensions.verison' is not a declared dimension. Did you mean 'version'?",
     ] {

@@ -1216,6 +1216,10 @@ pub struct KnownDefect {
     /// absent.
     #[serde(rename = "if", default, skip_serializing_if = "Option::is_none")]
     pub condition: Option<String>,
+    /// The task the defect fails. With it, a failure is expected only when this task is the one
+    /// that failed. Without it, any failed task is. Always a task of the case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
 }
 
 /// Refuses an `operator:` step in a case that is not exclusive, a `start:` of an operator no earlier
@@ -1420,6 +1424,13 @@ impl TryFrom<RawScenario> for Scenario {
             }
             if defect.reason.trim().is_empty() {
                 return Err("'known_defect.reason' is empty".to_string());
+            }
+            if let Some(task) = &defect.task
+                && !tasks.iter().any(|t| t.id == *task)
+            {
+                return Err(format!(
+                    "'known_defect.task' names '{task}', which is not a task of the case"
+                ));
             }
         }
         if let Some(operators) = raw.operators {

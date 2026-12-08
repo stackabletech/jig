@@ -462,7 +462,9 @@ impl State {
                 let span = cx.span();
                 span.set_attribute(KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64));
                 if let Some(defect) = known_defect {
-                    span.set_attribute(KeyValue::new(attr::KNOWN_DEFECT, defect.verdict.as_str()));
+                    if let Some(verdict) = defect.verdict {
+                        span.set_attribute(KeyValue::new(attr::KNOWN_DEFECT, verdict.as_str()));
+                    }
                     span.set_attribute(KeyValue::new(
                         attr::KNOWN_DEFECT_REF,
                         defect.reference.clone(),

@@ -139,7 +139,7 @@ fn a_known_defect_puts_its_verdict_and_ref_on_the_combination() {
             cancelled: false,
             elapsed: Duration::from_secs(1),
             known_defect: Some(jig_core::events::KnownDefectOutcome {
-                verdict: jig_core::events::KnownDefectVerdict::ExpectedFailure,
+                verdict: Some(jig_core::events::KnownDefectVerdict::ExpectedFailure),
                 reference: "trino internal TLS".into(),
                 reason: "not enforced".into(),
             }),

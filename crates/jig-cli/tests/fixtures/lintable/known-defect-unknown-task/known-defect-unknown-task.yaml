@@ -1,0 +1,9 @@
+known_defect:
+  ref: https://github.com/stackabletech/example/issues/1
+  reason: verify fails
+  task: check-schemas
+
+tasks:
+  - id: verify
+    steps:
+      - run: "true"

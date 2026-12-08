@@ -449,6 +449,7 @@ known_defect:
   ref: https://github.com/stackabletech/trino-operator/issues/<number>
   reason: with internal TLS the nodes still announce http:// URIs
   if: dimensions.use_internal_tls
+  task: check-internal-tls
 ```
 
 Mark a case that fails because of a defect in the product, so a run stays green while the defect is there and turns red once it is fixed.
@@ -458,13 +459,14 @@ Mark a case that fails because of a defect in the product, so a run stays green 
 | `ref` | required, not empty | the issue URL or another name the defect is tracked under, printed with every expected failure |
 | `reason` | required, not empty | one line on what fails |
 | `if` | optional | which combinations the defect covers, in the language of a [task's `if:`](#tasks), so it reads dimensions, consts and facts. Every combination when absent |
+| `task` | optional | the task the defect fails, a task of the case. Without it, any failed task is the expected failure |
 
-- **A covered combination in which a task fails is an expected failure, and counts as passed.** The run exits `0` for it, `--fail-fast` and `--pause-on-failure` do not stop at it, `--dump-dir` saves nothing for it unless `--dump-on always` is given, and `--cleanup on-success` deletes its namespace.
+- **A covered combination in which a task fails is an expected failure, and counts as passed.** With `task:`, only that task may fail: every other task has to pass, or be skipped behind it. The run exits `0` for it, `--fail-fast` and `--pause-on-failure` do not stop at it, `--dump-dir` saves nothing for it unless `--dump-on always` is given, and `--cleanup on-success` deletes its namespace.
 - **A covered combination in which every task passes fails**, with `every task passed, so the defect <ref> may be fixed: remove known_defect`.
-- A combination the `if:` does not cover, one that errored and one that was interrupted are judged as without the marker, and a teardown that fails under [`teardown: must_succeed`](#teardown) still fails a covered one.
+- A combination the `if:` does not cover, one in which another task than `task:` failed, one that errored, one that failed for [a reason outside the test](operations.md#a-failure-that-is-not-the-tests) and one that was interrupted are judged as without the marker, and a teardown that fails under [`teardown: must_succeed`](#teardown) still fails a covered one.
 
-Any failed task makes an expected failure, so a case broken in a second way stays green.
-Keep the case to the claim the defect breaks.
+Name the task whenever the case has an install or a control before the claim, so a failure there stays red rather than reading as the defect.
+Without `task:`, any failed task makes an expected failure.
 A misspelt name in `if:` fails the combination before its namespace is created, and `jig lint` reports it.
 What each report records is in [A known defect](operations.md#a-known-defect).
 

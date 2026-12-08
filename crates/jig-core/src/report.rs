@@ -714,7 +714,10 @@ impl RunReport {
     pub fn finish(&mut self, index: usize, passed: bool, elapsed: Duration) {
         if let Some(entry) = self.combinations.get_mut(&index) {
             entry.elapsed = Some(elapsed);
-            let verdict = entry.known_defect.as_ref().map(|defect| defect.verdict);
+            let verdict = entry
+                .known_defect
+                .as_ref()
+                .and_then(|defect| defect.verdict);
             entry.outcome = match (passed, verdict) {
                 (true, Some(KnownDefectVerdict::ExpectedFailure)) => {
                     CombinationOutcome::ExpectedFailure

@@ -698,6 +698,7 @@ A combination its case's [`known_defect:`](reference.md#known_defect) covers end
 - The closing count adds `1 expected failure` when there is one, and the table under it lists each as `XFAILED` with `known defect: <ref>`, also under the live view and for a run of one combination.
   An unexpected pass is `XPASSED`, and its failure report says the defect may be fixed.
 - `--report-json` gives the combination `outcome: expected_failure` or `outcome: unexpected_pass` and `known_defect` with its `ref` and `reason`, and its top-level `passed` counts an expected failure as passed.
+  An expected failure whose teardown then failed it under `teardown: must_succeed` is `outcome: failed`, still with `known_defect`, and `--otlp` gives it `jig.known_defect.ref` without `jig.known_defect`.
   Its `schema` is `2`, because a reader that knows only the other outcomes would misread these two.
 - `--report-junit` skips an expected failure and fails an unexpected pass, as [the table](#junit-xml) shows, because JUnit has no expected failure and a skipped testcase is neither green nor red to a test reporter.
 - `--report-markdown` counts expected failures in its headline, marks their rows `⚠️ expected failure` and lists them with their reference and reason after the failures.

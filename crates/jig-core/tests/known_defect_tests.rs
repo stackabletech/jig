@@ -59,13 +59,28 @@ tasks:
     .expect("the scenario parses")
 }
 
-/// Runs `scenario` with `use_tls` set to `use_tls`. `fail` exits 1 and `pass` exits 0.
-async fn run(scenario: &Scenario, use_tls: bool) -> (RunResult, Vec<Event>, Arc<MockReactor>) {
+/// A reactor on which `fail` and `other-fail` exit 1 and `pass` exits 0.
+fn reactor() -> Arc<MockReactor> {
     let reactor = Arc::new(MockReactor::new());
     reactor.set_command_result("fail", 1, "", "connection accepted over plain HTTP");
+    reactor.set_command_result("other-fail", 1, "", "the install failed");
     reactor.set_command_result("pass", 0, "", "");
     // Otherwise `--cleanup on-success` finds the namespace empty and deletes it after any failure.
     reactor.fail_namespace_contents("cannot list");
+    reactor
+}
+
+/// Runs `scenario` with `use_tls` set to `use_tls`.
+async fn run(scenario: &Scenario, use_tls: bool) -> (RunResult, Vec<Event>, Arc<MockReactor>) {
+    run_with(scenario, use_tls, opts(), reactor()).await
+}
+
+async fn run_with(
+    scenario: &Scenario,
+    use_tls: bool,
+    opts: RunOptions,
+    reactor: Arc<MockReactor>,
+) -> (RunResult, Vec<Event>, Arc<MockReactor>) {
     let dimensions = HashMap::from([(
         "use_tls".to_string(),
         yaml_serde::Value::String(use_tls.to_string()),
@@ -77,7 +92,7 @@ async fn run(scenario: &Scenario, use_tls: bool) -> (RunResult, Vec<Event>, Arc<
             scenario,
             &config(),
             Path::new("."),
-            &opts(),
+            &opts,
             &dimensions,
             &jig_core::facts::ClusterFacts::detect(&[]),
             tx,
@@ -91,8 +106,192 @@ async fn run(scenario: &Scenario, use_tls: bool) -> (RunResult, Vec<Event>, Arc<
     (result, events, reactor)
 }
 
+/// A case marked with `extra` under `known_defect:`, and `tasks` as its tasks.
+fn marked(extra: &str, tasks: &str) -> Scenario {
+    yaml_serde::from_str(&format!(
+        "known_defect:\n  ref: {REF}\n  reason: fails\n{extra}tasks:\n{tasks}"
+    ))
+    .expect("the scenario parses")
+}
+
+/// `install` passes or fails, `verify` needs it and fails, and `after` needs `verify`.
+fn with_task(install: &str) -> Scenario {
+    marked(
+        "  task: verify\n",
+        &format!(
+            "  - id: install
+    steps:
+      - run: {install}
+  - id: verify
+    needs: [install]
+    steps:
+      - run: fail
+  - id: after
+    needs: [verify]
+    steps:
+      - run: pass
+"
+        ),
+    )
+}
+
+/// The marker's `task:` failing, with the tasks behind it skipped, is the expected failure.
+#[tokio::test]
+async fn the_named_task_failing_is_the_expected_failure() {
+    let (result, events, _) = run(&with_task("pass"), false).await;
+    assert!(result.passed);
+    assert_eq!(verdict(&result), Some(KnownDefectVerdict::ExpectedFailure));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::TaskSkipped { task_id, .. } if task_id == "after"))
+    );
+}
+
+/// The install failing skips the named task, which is not the defect.
+#[tokio::test]
+async fn another_task_failing_is_red_when_the_marker_names_a_task() {
+    let (result, _, _) = run(&with_task("other-fail"), false).await;
+    assert!(!result.passed);
+    assert_eq!(verdict(&result), None);
+    assert_eq!(result.known_defect, None);
+}
+
+#[tokio::test]
+async fn the_named_task_and_another_failing_is_red() {
+    let scenario = marked(
+        "  task: verify\n",
+        "  - id: verify
+    steps:
+      - run: fail
+  - id: unrelated
+    steps:
+      - run: other-fail
+",
+    );
+    let (result, _, _) = run(&scenario, false).await;
+    assert!(!result.passed);
+    assert_eq!(verdict(&result), None);
+}
+
+#[test]
+fn the_marker_task_has_to_be_a_task_of_the_case() {
+    let error = yaml_serde::from_str::<Scenario>(&format!(
+        "known_defect:\n  ref: {REF}\n  reason: fails\n  task: check-schemas\ntasks:\n  - id: verify\n    steps: []"
+    ))
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error
+            .contains("'known_defect.task' names 'check-schemas', which is not a task of the case"),
+        "{error}"
+    );
+}
+
+/// A repository that cannot be reached is the environment's failure, not the defect's.
+#[tokio::test]
+async fn an_environmental_failure_keeps_its_verdict() {
+    let reactor = reactor();
+    reactor.set_command_result_for_prefix(
+        "helm upgrade",
+        1,
+        "",
+        "Error: looks like \"http://127.0.0.1:9\" is not a valid chart repository or cannot be \
+         reached: Get \"http://127.0.0.1:9/index.yaml\": dial tcp 127.0.0.1:9: connect: \
+         connection refused",
+    );
+    let scenario = marked(
+        "",
+        "  - id: install
+    steps:
+      - helm:
+          release: minio
+          chart: minio
+          repo: http://127.0.0.1:9
+          version: \"5.0.0\"
+",
+    );
+    let (result, _, _) = run_with(&scenario, false, opts(), reactor).await;
+    assert!(result.environmental.is_some());
+    assert!(!result.passed);
+    assert_eq!(result.known_defect, None);
+}
+
+/// Under `teardown: must_succeed` a failed teardown fails the combination, and the defect's
+/// reference stays without a verdict, so no report says both failed and expected failure.
+#[tokio::test]
+async fn a_teardown_failure_fails_an_expected_failure_without_a_verdict() {
+    let reactor = reactor();
+    reactor.fail_namespace_deletion("the API server refused");
+    let mut scenario = scenario(None, "fail");
+    scenario.teardown = Some(jig_core::config::TeardownPolicy::MustSucceed);
+    let mut opts = opts();
+    opts.cleanup = CleanupMode::Always;
+    let (result, events, _) = run_with(&scenario, false, opts, reactor).await;
+
+    assert!(!result.passed);
+    let defect = result.known_defect.as_ref().expect("the reference is kept");
+    assert_eq!(defect.verdict, None);
+    assert_eq!(defect.reference, REF);
+
+    let mut report = RunReport::new("smoke", Path::new("tests"), false);
+    report.plan(0, vec![("use_tls".to_string(), "false".to_string())]);
+    for event in &events {
+        report.observe(0, event);
+    }
+    report.finish(0, result.passed, result.elapsed);
+    let json =
+        serde_json::to_value(RunSummary::from_reports("run", &[report], true, None, None)).unwrap();
+    let combination = &json["cases"][0]["combinations"][0];
+    assert_eq!(combination["outcome"], "failed");
+    assert_eq!(combination["known_defect"]["ref"], REF);
+}
+
+#[tokio::test]
+async fn an_expected_failure_is_not_dumped() {
+    let dir = std::env::temp_dir().join(format!("jig-known-defect-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let dumping = || {
+        let mut opts = opts();
+        opts.dump = Some(jig_core::dump::StateDump::new(dir.clone()));
+        opts
+    };
+    let dumped = |events: &[Event]| {
+        events
+            .iter()
+            .any(|e| matches!(e, Event::StateDumpStarted { .. }))
+    };
+
+    let (_, events, _) = run_with(&scenario(None, "fail"), false, dumping(), reactor()).await;
+    assert!(!dumped(&events));
+
+    // The control: the same failure outside the marker's `if:` is dumped.
+    let uncovered = scenario(Some("dimensions.use_tls == \"true\""), "fail");
+    let (_, events, _) = run_with(&uncovered, false, dumping(), reactor()).await;
+    assert!(dumped(&events));
+}
+
+/// A pause would wait for an answer nobody gives, so the run would not end.
+#[tokio::test]
+async fn an_expected_failure_does_not_pause() {
+    let mut opts = opts();
+    opts.pause_on_failure = Some(Arc::new(jig_core::pause::PauseGate::default()));
+    let (result, events, _) = tokio::time::timeout(
+        Duration::from_secs(10),
+        run_with(&scenario(None, "fail"), false, opts, reactor()),
+    )
+    .await
+    .expect("an expected failure must not pause");
+    assert!(result.passed);
+    assert!(!events.iter().any(|e| matches!(e, Event::Paused { .. })));
+}
+
 fn verdict(result: &RunResult) -> Option<KnownDefectVerdict> {
-    result.known_defect.as_ref().map(|defect| defect.verdict)
+    result
+        .known_defect
+        .as_ref()
+        .and_then(|defect| defect.verdict)
 }
 
 /// `passed` is what the exit code and fail-fast read, so an expected failure leaves the run green.
@@ -112,7 +311,7 @@ async fn a_marked_combination_that_fails_passes_as_an_expected_failure() {
         Event::ScenarioCompleted {
             passed: true,
             known_defect: Some(KnownDefectOutcome {
-                verdict: KnownDefectVerdict::ExpectedFailure,
+                verdict: Some(KnownDefectVerdict::ExpectedFailure),
                 ..
             }),
             ..
@@ -209,7 +408,7 @@ fn report(verdict: KnownDefectVerdict) -> RunReport {
             cancelled: false,
             elapsed: Duration::from_secs(3),
             known_defect: Some(KnownDefectOutcome {
-                verdict,
+                verdict: Some(verdict),
                 reference: REF.to_string(),
                 reason: "TLS is configured and not enforced".to_string(),
             }),

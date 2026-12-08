@@ -545,8 +545,8 @@ pub struct RunResult {
     /// namespace was kept or the removal failed. Empty when it installed none, or removed them.
     pub kept_operators: Vec<String>,
     /// Set when the case's `known_defect:` covers the combination and the combination reached a
-    /// verdict. `passed` already accounts for it: true for an expected failure, unless teardown
-    /// failed it, and false for an unexpected pass.
+    /// verdict. `passed` already accounts for it: true for an expected failure and false for an
+    /// unexpected pass. An expected failure that teardown failed has no verdict.
     pub known_defect: Option<crate::events::KnownDefectOutcome>,
 }
 
@@ -751,8 +751,17 @@ impl Runner {
             self.record_pod_images(&namespace, &event_tx).await;
         }
 
-        // A failure the case's `known_defect:` expects is not one to save, stop at or keep.
-        let unexpected_failure = any_failed && (known_defect.is_none() || environmental.is_some());
+        // A failure the case's `known_defect:` expects is not one to save, stop at or keep. With a
+        // `task:`, only that task's failure is, so a failed install or control stays red.
+        let failure_expected = known_defect.is_some_and(|defect| {
+            any_failed
+                && environmental.is_none()
+                && !crate::interrupt::is_interrupted()
+                && defect.task.as_ref().is_none_or(
+                    |task| matches!(failures.as_slice(), [(failed, _)] if failed == task),
+                )
+        });
+        let unexpected_failure = any_failed && !failure_expected;
 
         // Under every cleanup mode, because a CI job deletes the cluster after the run whatever jig
         // kept. Not after an interrupt, which asked for the run to end rather than for a dump that
@@ -823,19 +832,20 @@ impl Runner {
         // A task that failed before the signal is the verdict, so only a scenario with no failure
         // counts as abandoned.
         let cancelled = crate::interrupt::is_interrupted() && !any_failed;
-        let verdict = match known_defect {
-            Some(_) if any_failed && environmental.is_none() => {
-                Some(crate::events::KnownDefectVerdict::ExpectedFailure)
-            }
-            Some(_) if !any_failed && !cancelled && !teardown_fails_it => {
-                Some(crate::events::KnownDefectVerdict::UnexpectedPass)
-            }
-            _ => None,
-        };
-        let combination_passed = match verdict {
-            Some(crate::events::KnownDefectVerdict::ExpectedFailure) => !teardown_fails_it,
-            Some(crate::events::KnownDefectVerdict::UnexpectedPass) => false,
-            None => !any_failed && !cancelled && !teardown_fails_it,
+        // Read again, since the signal can arrive during teardown. An interrupted combination keeps
+        // the verdict it would have without the marker.
+        let expected = failure_expected && !crate::interrupt::is_interrupted();
+        let (verdict, combination_passed) = match known_defect {
+            Some(_) if expected && teardown_fails_it => (None, false),
+            Some(_) if expected => (
+                Some(crate::events::KnownDefectVerdict::ExpectedFailure),
+                true,
+            ),
+            Some(_) if !any_failed && !cancelled && !teardown_fails_it => (
+                Some(crate::events::KnownDefectVerdict::UnexpectedPass),
+                false,
+            ),
+            _ => (None, !any_failed && !cancelled && !teardown_fails_it),
         };
         let result = RunResult {
             passed: combination_passed,
@@ -847,13 +857,13 @@ impl Runner {
             cleanup_elapsed,
             environmental,
             kept_operators,
-            known_defect: verdict.zip(known_defect).map(|(verdict, defect)| {
-                crate::events::KnownDefectOutcome {
+            known_defect: known_defect
+                .filter(|_| expected || verdict.is_some())
+                .map(|defect| crate::events::KnownDefectOutcome {
                     verdict,
                     reference: defect.reference.clone(),
                     reason: defect.reason.clone(),
-                }
-            }),
+                }),
         };
 
         let _ = event_tx.send(Event::ScenarioCompleted {

@@ -43,7 +43,9 @@ impl KnownDefectVerdict {
 /// A combination's [`KnownDefectVerdict`], with the defect it is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnownDefectOutcome {
-    pub verdict: KnownDefectVerdict,
+    /// `None` for an expected failure whose teardown then failed it under `teardown:
+    /// must_succeed`, which is an ordinary failure.
+    pub verdict: Option<KnownDefectVerdict>,
     pub reference: String,
     pub reason: String,
 }

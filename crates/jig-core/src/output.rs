@@ -797,7 +797,8 @@ impl EventFormatter {
                 let elapsed = elapsed.as_secs_f64();
                 match known_defect {
                     Some(defect)
-                        if defect.verdict == KnownDefectVerdict::ExpectedFailure && *passed =>
+                        if defect.verdict == Some(KnownDefectVerdict::ExpectedFailure)
+                            && *passed =>
                     {
                         format!(
                             "{ts} Scenario {} ({elapsed:.1}s): known defect {}",
@@ -805,7 +806,7 @@ impl EventFormatter {
                             sanitize(&defect.reference)
                         )
                     }
-                    Some(defect) if defect.verdict == KnownDefectVerdict::UnexpectedPass => {
+                    Some(defect) if defect.verdict == Some(KnownDefectVerdict::UnexpectedPass) => {
                         format!(
                             "{ts} Scenario {} ({elapsed:.1}s): {}",
                             s.red("PASSED UNEXPECTEDLY"),
