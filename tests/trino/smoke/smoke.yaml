@@ -153,6 +153,31 @@ tasks:
           insecure: true
           headers: {x-trino-user: admin}
           response: {status: 200, body: {$jig/contains: io_airlift_node_name_NodeInfo_StartTime}}
+      # The coordinator authenticates clients: a query without credentials and one with a wrong
+      # password are both answered 401, each beside the same query as admin, which gets through.
+      - check:
+          http: https://trino-coordinator:8443/v1/statement
+          pod: trino-test-helper-0
+          method: POST
+          insecure: true
+          headers: {x-trino-user: admin}
+          body: SELECT 1
+          response: {status: 401}
+        control:
+          basic: {user: admin, password: admin}
+          response: {status: 200}
+      - check:
+          http: https://trino-coordinator:8443/v1/statement
+          pod: trino-test-helper-0
+          method: POST
+          insecure: true
+          headers: {x-trino-user: admin}
+          basic: {user: admin, password: wrong}
+          body: SELECT 1
+          response: {status: 401}
+        control:
+          basic: {user: admin, password: admin}
+          response: {status: 200}
 
   - id: scale-workers
     needs: [check-trino]
