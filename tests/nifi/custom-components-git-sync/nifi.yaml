@@ -45,7 +45,8 @@ spec:
       keySecret: nifi-sensitive-property-key
       autoGenerate: true
     # Both folders hold the processors as they were at this commit, so the case does not follow
-    # nifi-operator's main branch.
+    # nifi-operator's main branch. They live under nifi-operator's tests/templates/kuttl, so the commit
+    # stays reachable after that directory is deleted, but moving it to a later commit loses them.
     customComponentsGitSync:
       # The Shout NAR, from GitHub with the system trust store.
       - repo: https://github.com/stackabletech/nifi-operator
