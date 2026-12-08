@@ -20,8 +20,8 @@
 # a recreated NodePort Listener gets one only when a pod mounts it again. Deleting the Listener alone
 # leaves the cluster without a discovery ConfigMap until the cluster managers restart. The sweep
 # deletes kinds in alphabetical order, so the StatefulSets deleted after the Listeners restart them,
-# which hides the defect. A check that deletes only the Listener would fail until the operator is
-# fixed, and jig has no way to mark a check as known to fail.
+# which hides the defect. The `discovery-listener-recreated` case deletes only the Listener, and is
+# red until the operator is fixed.
 #
 # No snapshot of every object, and no `generation: 1`, which passes whenever it is read before a
 # second write. What matters shows up in a request: the HTTP protocol per `use_server_tls` in every

@@ -1,0 +1,9 @@
+# The operator has recreated the discovery Listener, and listener-operator has given it node ports.
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: opensearch
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  nodePorts: {$jig/notEmpty: true}

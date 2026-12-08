@@ -1,0 +1,10 @@
+# The discovery ConfigMap names the cluster over plain HTTP, since the security plugin is off.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opensearch
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  OPENSEARCH_PROTOCOL: http
+  OPENSEARCH_HOSTS: {$jig/regex: 'http://[^/]+'}
