@@ -64,6 +64,32 @@ tasks:
     steps:
       - manifests: test-helper.yaml
 
+  # The API refuses a request without credentials and a login with a wrong password, and each
+  # control shows the same request gets through with them, so the refusal is NiFi's authentication.
+  - id: check-authentication
+    needs: [test-helper]
+    timeout: 5m
+    steps:
+      - check:
+          http: https://nifi-node-default-0.nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443/nifi-api/flow/current-user
+          pod: test-nifi-0
+          ca: /stackable/tls/ca.crt
+          response: {status: 401}
+        control:
+          cert: /stackable/tls/tls.crt
+          key: /stackable/tls/tls.key
+          response: {status: 200}
+      - check:
+          http: https://nifi-node-default-0.nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443/nifi-api/access/token
+          pod: test-nifi-0
+          ca: /stackable/tls/ca.crt
+          method: POST
+          form: {username: admin, password: wrong-password}
+          response: {status: 400, body: {$jig/contains: "username and password are not valid"}}
+        control:
+          form: {username: admin, password: "{{ consts.admin_password }}"}
+          response: {status: 201}
+
   - id: run-tests
     # After scale-up, because test_nifi.py is told how many nodes to expect.
     needs: [test-helper, scale-up]
