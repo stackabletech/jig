@@ -1,7 +1,7 @@
 # Everything the operator built for the removed rolegroup has to go. A rolegroup gets one ConfigMap,
 # which carries `logback.xml` itself, and a `-headless` and a `-metrics` Service, as the surviving
-# `default` rolegroup shows. A `-log` ConfigMap or a Service without suffix would be a name the
-# operator never creates, so its absence would prove nothing.
+# `default` rolegroup shows. `nifi.yaml` asserts each of them present before the removal, so their
+# absence here is the operator's doing.
 #
 # The rolegroup's PersistentVolumeClaims stay behind. They come from the StatefulSet's volume claim
 # templates, which Kubernetes retains by default, so they are not asserted either way.

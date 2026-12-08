@@ -73,3 +73,33 @@ metadata:
 status:
   readyReplicas: 1
   replicas: 1
+# The removed rolegroup's other objects exist before the removal, so their absence afterwards is
+# the operator's doing and not a name it never creates.
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-nifi-node-throwaway-0
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-nifi-node-throwaway
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-nifi-node-throwaway-headless
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-nifi-node-throwaway-metrics
+  labels:
+    jig.stackable.tech/assertion: match
