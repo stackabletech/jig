@@ -75,7 +75,7 @@ The failure report names the namespace a failed run keeps.
 ## Layout
 
 ```text
-tests/                        # --test-directory, searched for without it
+tests/jig/                    # --test-directory, searched for without it
 ├── jig.yaml                  # --config, defaults to <test-directory>/jig.yaml
 └── zk-smoke/                 # one directory per case
     ├── zk-smoke.yaml         # the scenario file, named after the directory
@@ -84,6 +84,8 @@ tests/                        # --test-directory, searched for without it
     │   └── limit-range.yaml
     └── test_zookeeper.py     # a program a step runs
 ```
+
+An operator repository keeps its suite in `tests/jig`, next to its kuttl tests while those exist.
 
 A directory is a test case if it contains `<dirname>.yaml`.
 There is no list to register it in.
@@ -2206,7 +2208,7 @@ An unknown name is an error, not a silently inert flag: `--fact openshfit=true` 
 
 `--config` defaults to `<test-directory>/jig.yaml`.
 Without `--test-directory`, jig uses the first of `.`, `tests` and `tests/jig` that has a `jig.yaml`, relative to the directory it is run in, and refuses the command when none has one.
-So `jig run --all` needs no flags in an operator repository, whether the suite sits beside kuttl's `test-definition.yaml` in `tests` or apart from it in `tests/jig`, and none inside the test directory itself.
+So `jig run --all` needs no flags in an operator repository, whose suite is in `tests/jig`, and none inside the test directory itself.
 Without `--config`, a test directory with no `jig.yaml` is refused before anything is read: one that holds test directories is refused with their paths, and a case directory with the `--test-directory` and `--case` that run it.
 
 `jig --version` takes no subcommand and prints the version a bug report needs.
