@@ -37,7 +37,7 @@ stringData:
                 enable_ssl: true
                 hosts:
                   - openldap.{{ namespace }}.svc.cluster.local:1636
-                pemtrustedcas_filepath: {{ consts.opensearch_home }}/config/tls/internal/ca.crt
+                pemtrustedcas_filepath: {{ consts.opensearch_home[dimensions.opensearch_image] }}/config/tls/internal/ca.crt
                 userbase: ou=users,dc=stackable,dc=tech
                 username_attribute: uid
                 usersearch: (cn={0})
@@ -52,7 +52,7 @@ stringData:
                 enable_ssl: true
                 hosts:
                   - openldap.{{ namespace }}.svc.cluster.local:1636
-                pemtrustedcas_filepath: {{ consts.opensearch_home }}/config/tls/internal/ca.crt
+                pemtrustedcas_filepath: {{ consts.opensearch_home[dimensions.opensearch_image] }}/config/tls/internal/ca.crt
                 userbase: ou=users,dc=stackable,dc=tech
                 username_attribute: uid
                 usersearch: (cn={0})

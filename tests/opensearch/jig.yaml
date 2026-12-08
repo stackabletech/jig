@@ -2,14 +2,10 @@
 
 consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
-  # Where the image keeps OpenSearch. The image from the OpenSearch project keeps it elsewhere, so a run
-  # against that image sets both:
-  #   jig run --case <case> --set opensearch_home=/usr/share/opensearch \
-  #     --image opensearch_version=3.8.0=opensearchproject/opensearch:3.8.0 --set opensearch_version=3.8.0
-  opensearch_home: /stackable/opensearch
-  # The SDP release in the OpenSearch Dashboards image tag, which the Helm chart cannot derive from
-  # the operator.
-  release: 26.11.0
+  # Where each `opensearch_image` keeps OpenSearch.
+  opensearch_home:
+    stackable: /stackable/opensearch
+    upstream: /usr/share/opensearch
   # The internal users the security plugin starts with. Test credentials, not secrets.
   admin_password: AJVFsGJBbpT6mChn
   admin_hash: $2y$10$xRtHZFJ9QhG9GcYhRpAGpufCZYsk//nxsuel5URh0GWEBgmiI4Q/e
@@ -20,6 +16,13 @@ dimensions:
     type: image
     values: ["3.1.0", "3.6.0", "3.8.0"]
     default: "3.1.0"
+
+  # Whose OpenSearch image the cluster runs: Stackable's, or the OpenSearch project's own
+  # (`opensearchproject/opensearch:<version>`), which the operator supports too. Only the cases the
+  # `original_image` preset names list it. Keep `stackable` last, so `last` picks it.
+  opensearch_image:
+    values: ["upstream", "stackable"]
+    default: "stackable"
 
   # Whether the HTTP port speaks TLS. Transport between the nodes is TLS either way.
   use_server_tls:
@@ -33,6 +36,18 @@ presets:
   nightly:
     set:
       opensearch_version: last
+      opensearch_image: stackable
+  # The OpenSearch project's image on the newest version, every other dimension expanded.
+  original_image:
+    cases:
+      - smoke
+      - external-access
+      - ldap
+      - opensearch-dashboards
+      - security-disabled
+    set:
+      opensearch_version: last
+      opensearch_image: upstream
   # The smoke cases, everything at its last value except TLS: the smoke run is without server TLS, and a
   # bool's `last` is true, hence the `set:`.
   smoke_latest:

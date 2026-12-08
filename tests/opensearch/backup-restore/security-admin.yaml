@@ -1,7 +1,7 @@
 {%- if dimensions.opensearch_version.custom_image %}
 {%- set opensearch_image = dimensions.opensearch_version.custom_image %}
 {%- else %}
-{%- set opensearch_image = "oci.stackable.tech/sdp/opensearch:" ~ dimensions.opensearch_version.version ~ "-stackable" ~ consts.release %}
+{%- set opensearch_image = "oci.stackable.tech/sdp/opensearch:" ~ dimensions.opensearch_version.version ~ "-stackable" ~ vars.sdp_build %}
 {%- endif %}
 # A pod with OpenSearch's image, which ships securityadmin.sh, the admin certificate and the `tls`
 # CA. The backup of the security index lives in its emptyDir, so it outlives the cluster it was

@@ -112,7 +112,7 @@ spec:
 {%- if dimensions.opensearch_version.custom_image %}
             image: "{{ dimensions.opensearch_version.custom_image }}"
 {%- else %}
-            image: oci.stackable.tech/sdp/opensearch:{{ dimensions.opensearch_version.version }}-stackable{{ consts.release }}
+            image: oci.stackable.tech/sdp/opensearch:{{ dimensions.opensearch_version.version }}-stackable{{ vars.sdp_build }}
 {%- endif %}
             command:
               - update-ca-trust

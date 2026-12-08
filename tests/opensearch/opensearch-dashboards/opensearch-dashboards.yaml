@@ -3,7 +3,8 @@
 # plugin.
 #
 # **Needs opensearch-operator 26.3.0 or newer** by its changelog, for the discovery ConfigMap's
-# `OPENSEARCH_HOSTS`. Run on 26.11.0 only. The image tag takes `consts.release`.
+# `OPENSEARCH_HOSTS`. Run on 26.11.0 only. The Helm chart cannot derive the OpenSearch Dashboards
+# image from the operator, so its tag takes the operator's build from `sdp_build.sh`.
 #
 # The claim: `admin` logs in, the overall state and every bundled plugin are green, sample data
 # installed through OpenSearch Dashboards is found by a search in OpenSearch, and a wrong password
@@ -23,10 +24,12 @@
 # What tells each dimension's values apart:
 # - opensearch_version: the chart version, the image, and the version prefix of every plugin's
 #   status id, which `status` strips by the version OpenSearch Dashboards reports.
+# - opensearch_image: the image the nodes run, and where it keeps OpenSearch (`OPENSEARCH_HOME`).
 # - use_server_tls: OpenSearch Dashboards reaches OpenSearch over HTTPS, verifying its certificate,
 #   or over HTTP. A green state needs the connection, either way.
 dimensions:
   - opensearch_version
+  - opensearch_image
   - use_server_tls
 
 consts:
@@ -49,6 +52,14 @@ consts:
     - securityDashboards
 
 tasks:
+  # The images this case names itself follow the operator's build, as the operator's own do.
+  - id: sdp-build
+    timeout: 1m
+    steps:
+      - run: "{{ test_dir }}/sdp_build.sh"
+        bind:
+          sdp_build: stdout
+
   - id: install-opensearch
     timeout: 15m
     steps:
@@ -57,7 +68,7 @@ tasks:
 
   # The chart version is the OpenSearch version.
   - id: install-dashboards
-    needs: [install-opensearch]
+    needs: [install-opensearch, sdp-build]
     timeout: 10m
     steps:
       - helm:

@@ -32,6 +32,14 @@ consts:
   container: opensearch-remote
 
 tasks:
+  # The images this case names itself follow the operator's build, as the operator's own do.
+  - id: sdp-build
+    timeout: 1m
+    steps:
+      - run: "{{ test_dir }}/sdp_build.sh"
+        bind:
+          sdp_build: stdout
+
   - id: install-azurite
     timeout: 5m
     steps:
@@ -58,7 +66,7 @@ tasks:
             - "{{ consts.container }}"
 
   - id: install-opensearch
-    needs: [create-container]
+    needs: [create-container, sdp-build]
     timeout: 15m
     steps:
       - manifests: opensearch.yaml

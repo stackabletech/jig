@@ -42,6 +42,14 @@ consts:
   repository: '{"type": "s3", "settings": {"bucket": "opensearch-data", "s3_async_client_type": "netty", "server_side_encryption_type": "bucket_default"}}'
 
 tasks:
+  # The images this case names itself follow the operator's build, as the operator's own do.
+  - id: sdp-build
+    timeout: 1m
+    steps:
+      - run: "{{ test_dir }}/sdp_build.sh"
+        bind:
+          sdp_build: stdout
+
   - id: install-minio
     timeout: 10m
     steps:
@@ -76,13 +84,13 @@ tasks:
             --from-file="$dir/tls.crt" --from-file="$dir/tls.key"
 
   - id: security-admin
-    needs: [admin-certificate]
+    needs: [admin-certificate, sdp-build]
     timeout: 5m
     steps:
       - manifests: security-admin.yaml
 
   - id: install-first-cluster
-    needs: [install-minio, admin-certificate]
+    needs: [install-minio, admin-certificate, sdp-build]
     timeout: 15m
     steps:
       - manifests: opensearch.yaml

@@ -22,8 +22,10 @@
 # would use, no DEBUG log level, which nothing would read, and no Vector agent.
 #
 # opensearch_version: the whole case runs on it. Nothing reads it back.
+# opensearch_image: the image the nodes run, and where it keeps OpenSearch (`OPENSEARCH_HOME`).
 dimensions:
   - opensearch_version
+  - opensearch_image
 
 tasks:
   - id: install-openldap

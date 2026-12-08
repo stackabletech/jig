@@ -7,6 +7,8 @@ spec:
     productVersion: "{{ dimensions.opensearch_version.version }}"
 {%- if dimensions.opensearch_version.custom_image %}
     custom: "{{ dimensions.opensearch_version.custom_image }}"
+{%- elif dimensions.opensearch_image == "upstream" %}
+    custom: "opensearchproject/opensearch:{{ dimensions.opensearch_version.version }}"
 {%- endif %}
     pullPolicy: IfNotPresent
   clusterConfig:
@@ -69,7 +71,7 @@ spec:
       # Only the official image needs it: it installs a demo security configuration unless told not
       # to.
       DISABLE_INSTALL_DEMO_CONFIG: "true"
-      OPENSEARCH_HOME: {{ consts.opensearch_home }}
+      OPENSEARCH_HOME: {{ consts.opensearch_home[dimensions.opensearch_image] }}
     configOverrides:
       opensearch.yml:
         jsonMergePatch:

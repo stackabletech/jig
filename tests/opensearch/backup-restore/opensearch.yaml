@@ -1,7 +1,7 @@
 {%- if dimensions.opensearch_version.custom_image %}
 {%- set opensearch_image = dimensions.opensearch_version.custom_image %}
 {%- else %}
-{%- set opensearch_image = "oci.stackable.tech/sdp/opensearch:" ~ dimensions.opensearch_version.version ~ "-stackable" ~ consts.release %}
+{%- set opensearch_image = "oci.stackable.tech/sdp/opensearch:" ~ dimensions.opensearch_version.version ~ "-stackable" ~ vars.sdp_build %}
 {%- endif %}
 # One node. The keystore holds the S3 credentials, and the JVM trust store, built by an init
 # container, MinIO's CA. The HTTP port trusts the self-signed admin certificate as a client CA next
