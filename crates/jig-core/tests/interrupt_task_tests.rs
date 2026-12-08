@@ -64,6 +64,7 @@ async fn the_task_running_when_interrupted_is_cancelled_rather_than_failed() {
             ),
             task("check", &["install"], vec![]),
         ],
+        known_defect: None,
     };
 
     let config = Config {

@@ -25,6 +25,8 @@ const LINE_CHARS: usize = 200;
 const BUDGET: usize = 60_000;
 const TABLE_HEAD: &str = "\n| Test | Result | Duration |\n|---|---|---|\n";
 
+const EXPECTED_HEAD: &str = "\nExpected failures, from a known defect the case names:\n\n";
+
 /// What the run knows about itself beyond its combinations.
 pub struct RunContext {
     /// Wall clock of the whole run. `None` for a run that stopped before its first case.
@@ -100,6 +102,20 @@ pub fn render(
         .map(|(report, combination)| failure(report, combination, several_cases))
         .collect();
     let (failed_rows, other_rows) = table.split_at(failures.len());
+    let expected: Vec<String> = rows
+        .iter()
+        .filter_map(|(report, combination)| {
+            let defect = combination.known_defect.as_ref()?;
+            (combination.outcome == CombinationOutcome::ExpectedFailure).then(|| {
+                format!(
+                    "- {}: {}, {}\n",
+                    code_span(&name(report, combination, several_cases)),
+                    code_span(&defect.reference),
+                    code_span(&defect.reason)
+                )
+            })
+        })
+        .collect();
 
     // The headline, the stop reason and the setup are always kept. Failed rows, then failure
     // sections, then the other rows take what is left of [`BUDGET`], so a large table cannot push
@@ -110,6 +126,10 @@ pub fn render(
     }
     let failed_rows = fitting(failed_rows, &mut left);
     let sections = fitting(&failures, &mut left);
+    if !expected.is_empty() {
+        left = left.saturating_sub(EXPECTED_HEAD.len());
+    }
+    let expected_shown = fitting(&expected, &mut left);
     let other_rows = fitting(other_rows, &mut left);
 
     if !rows.is_empty() {
@@ -122,6 +142,14 @@ pub fn render(
     }
     out.extend(sections.iter().map(String::as_str));
     out.push_str(&not_shown(failures.len() - sections.len(), "failure"));
+    if !expected.is_empty() {
+        out.push_str(EXPECTED_HEAD);
+        out.extend(expected_shown.iter().map(String::as_str));
+        out.push_str(&not_shown(
+            expected.len() - expected_shown.len(),
+            "expected failure",
+        ));
+    }
 
     out.push_str(&setup);
     out
@@ -132,14 +160,16 @@ fn headline(
     rows: &[(&RunReport, &CombinationReport)],
     elapsed: Option<Duration>,
 ) -> String {
-    let (mut passed, mut failed, mut skipped) = (0, 0, 0);
+    let (mut passed, mut failed, mut skipped, mut expected) = (0, 0, 0, 0);
     for (_, combination) in rows {
         match combination.outcome {
             CombinationOutcome::Passed => passed += 1,
             CombinationOutcome::Skipped(_) => skipped += 1,
+            CombinationOutcome::ExpectedFailure => expected += 1,
             CombinationOutcome::Failed
             | CombinationOutcome::Errored(_)
-            | CombinationOutcome::Running => failed += 1,
+            | CombinationOutcome::Running
+            | CombinationOutcome::UnexpectedPass => failed += 1,
         }
     }
     let mut line = match reports {
@@ -150,7 +180,16 @@ fn headline(
     if let Some(elapsed) = elapsed {
         let _ = write!(line, " in {}", seconds(elapsed));
     }
-    for (count, what) in [(failed, "failed"), (skipped, "skipped")] {
+    let expected_what = if expected == 1 {
+        "expected failure"
+    } else {
+        "expected failures"
+    };
+    for (count, what) in [
+        (failed, "failed"),
+        (expected, expected_what),
+        (skipped, "skipped"),
+    ] {
         if count > 0 {
             let _ = write!(line, ", {count} {what}");
         }
@@ -204,6 +243,8 @@ fn result(outcome: &CombinationOutcome) -> String {
         CombinationOutcome::Errored(_) => "❌ errored".to_string(),
         CombinationOutcome::Skipped(reason) => format!("⏭️ skipped, {}", cell(reason)),
         CombinationOutcome::Running => "❔ no outcome recorded".to_string(),
+        CombinationOutcome::ExpectedFailure => "⚠️ expected failure".to_string(),
+        CombinationOutcome::UnexpectedPass => "❌ passed unexpectedly".to_string(),
     }
 }
 
@@ -219,6 +260,15 @@ fn failure(report: &RunReport, combination: &CombinationReport, several_cases: b
             out,
             "\nErrored before a task failed:\n\n{}",
             error_block(error)
+        );
+    }
+    if let (CombinationOutcome::UnexpectedPass, Some(defect)) =
+        (&combination.outcome, &combination.known_defect)
+    {
+        let _ = writeln!(
+            out,
+            "\nEvery task passed, so the defect {} may be fixed: remove `known_defect`.",
+            code_span(&defect.reference)
         );
     }
     if let Some(error) = combination.failed_by_teardown() {

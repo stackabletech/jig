@@ -192,6 +192,25 @@ fn testcase(
                 .trim_end()
                 .to_string(),
         },
+        // Skipped, since JUnit has no expected failure, and a reporter counts a skipped testcase
+        // neither as passed nor as failed. The body says how it failed, to compare with the
+        // defect.
+        CombinationOutcome::ExpectedFailure => Verdict::Skipped {
+            message: format!(
+                "expected failure: known defect {}",
+                c.known_defect
+                    .as_ref()
+                    .map_or("", |defect| defect.reference.as_str())
+            ),
+            body: body(),
+        },
+        CombinationOutcome::UnexpectedPass => Verdict::Failure {
+            message: c.known_defect.as_ref().map_or_else(
+                || "passed unexpectedly".to_string(),
+                |defect| crate::output::unexpected_pass_message(&defect.reference),
+            ),
+            body: body(),
+        },
         // A test reporter counts a testcase with no child as passed, which is the one reading a
         // combination without a verdict must never get.
         CombinationOutcome::Running => Verdict::Error {

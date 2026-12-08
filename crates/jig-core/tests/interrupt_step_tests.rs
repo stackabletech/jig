@@ -51,6 +51,7 @@ async fn no_step_starts_after_the_interrupt() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
     let config = Config {
         operators: std::collections::BTreeMap::new(),

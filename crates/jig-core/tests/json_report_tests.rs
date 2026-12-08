@@ -65,7 +65,7 @@ fn json_carries_everything_the_retry_wrapper_scrapes_today() {
     let summary = RunSummary::from_reports("4a4abc57", &[failed_report()], true, None, None);
     let json = serde_json::to_value(&summary).unwrap();
 
-    assert_eq!(json["schema"], 1);
+    assert_eq!(json["schema"], 2);
     assert_eq!(json["run_id"], "4a4abc57");
     assert_eq!(json["passed"], false);
 

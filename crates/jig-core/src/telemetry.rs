@@ -83,6 +83,10 @@ mod attr {
         LOG_LINES = "jig.log.lines";
         /// The log went on past what jig reads.
         LOG_CUT = "jig.log.cut";
+        /// `expected_failure` or `unexpected_pass`, on a combination the case's `known_defect:`
+        /// covers.
+        KNOWN_DEFECT = "jig.known_defect";
+        KNOWN_DEFECT_REF = "jig.known_defect.ref";
     }
 }
 
@@ -452,10 +456,18 @@ impl State {
                 passed,
                 cancelled,
                 elapsed,
+                known_defect,
             } => {
                 let cx = self.combination(index);
                 let span = cx.span();
                 span.set_attribute(KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64));
+                if let Some(defect) = known_defect {
+                    span.set_attribute(KeyValue::new(attr::KNOWN_DEFECT, defect.verdict.as_str()));
+                    span.set_attribute(KeyValue::new(
+                        attr::KNOWN_DEFECT_REF,
+                        defect.reference.clone(),
+                    ));
+                }
                 // `test.case.result.status` knows only `pass` and `fail`, and a cancelled scenario
                 // is neither, so it carries no result.
                 if *cancelled {

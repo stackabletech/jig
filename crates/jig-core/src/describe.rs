@@ -14,7 +14,9 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use crate::{
-    config::{Config, Scenario, TestCase, discover_test_cases, pin_string, select_run},
+    config::{
+        Config, KnownDefect, Scenario, TestCase, discover_test_cases, pin_string, select_run,
+    },
     plan::{Plan, plan},
 };
 
@@ -100,6 +102,8 @@ pub struct Case {
     pub default_combination: Option<String>,
     /// Every combination `--all` runs, each as the value `--set` takes.
     pub all_combinations: Vec<String>,
+    /// The condition is left as written, since evaluating it renders a template.
+    pub known_defect: Option<KnownDefect>,
 }
 
 #[derive(Debug, Serialize)]
@@ -321,6 +325,7 @@ fn describe_case(
             .iter()
             .map(crate::plan::Combination::set_value)
             .collect(),
+        known_defect: scenario.known_defect.clone(),
     }
 }
 

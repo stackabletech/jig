@@ -10,7 +10,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1199,6 +1199,23 @@ pub struct Scenario {
     /// A case-level `operators:` is the first of these, [`INSTALL_OPERATORS_TASK`], which every task
     /// without a `needs:` needs.
     pub tasks: Vec<Task>,
+    pub known_defect: Option<KnownDefect>,
+}
+
+/// A case's `known_defect:`: a defect outside the test that makes the combinations it covers fail,
+/// so a failure there is expected and a pass means the defect may be fixed.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct KnownDefect {
+    /// An issue URL or another name for the defect. Never empty.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// One line on what fails. Never empty.
+    pub reason: String,
+    /// Which combinations the defect covers, in the language of a task's `if:`. Every one when
+    /// absent.
+    #[serde(rename = "if", default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
 }
 
 /// Refuses an `operator:` step in a case that is not exclusive, a `start:` of an operator no earlier
@@ -1263,6 +1280,7 @@ struct RawScenario {
     namespaces: Vec<String>,
     operators: Option<CaseOperators>,
     tasks: Vec<Task>,
+    known_defect: Option<KnownDefect>,
 }
 
 /// The longest name in a case's `namespaces:`. The generated namespace appends it to the run's,
@@ -1392,6 +1410,18 @@ impl TryFrom<RawScenario> for Scenario {
         }
         check_operator_steps(&tasks, raw.exclusive)?;
         check_namespaces(&raw.namespaces, &tasks)?;
+        if let Some(defect) = &raw.known_defect {
+            if defect.reference.trim().is_empty() {
+                return Err(
+                    "'known_defect.ref' is empty: name the issue or finding the failure is \
+                     expected from, so someone can tell when it is fixed"
+                        .to_string(),
+                );
+            }
+            if defect.reason.trim().is_empty() {
+                return Err("'known_defect.reason' is empty".to_string());
+            }
+        }
         if let Some(operators) = raw.operators {
             if operators.install.is_empty() {
                 return Err("'operators.install' names no operator".to_string());
@@ -1440,6 +1470,7 @@ impl TryFrom<RawScenario> for Scenario {
             exclusive: raw.exclusive,
             namespaces: raw.namespaces,
             tasks,
+            known_defect: raw.known_defect,
         })
     }
 }

@@ -441,11 +441,12 @@ Ctrl+C at a [`--pause-on-failure`](reference.md#pausing-at-a-failure) prompt kee
 ## Exit codes
 
 **`0`**: everything passed.
+A combination that failed as its case's [`known_defect:`](reference.md#known_defect) expects counts as passed.
 For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 
 **`1`**: a red result.
 
-- A combination failed, including one whose teardown failed under `teardown: must_succeed`.
+- A combination failed, including one whose teardown failed under `teardown: must_succeed`, and one that passed although its case's `known_defect:` covers it.
 - `jig lint` found an error, including a `jig.yaml` or scenario file that does not load.
 - `jig render` found a manifest or helm values file it cannot read, or a manifest that does not render or parse.
 - `jig cleanup` could not remove something, or could not list a kind that may still contain something of the run's.
@@ -673,6 +674,8 @@ The tasks are in the failure text instead, and neither tasks nor steps have a du
 | `passed` | no child element |
 | `failed` | `<failure>`, its `message` the first failed task and the first line of its error |
 | `errored` | `<error>`, its `message` the first line of the error |
+| `expected_failure` | `<skipped>`, its `message` `expected failure: known defect <ref>`, its text the failure report as for `failed` |
+| `unexpected_pass` | `<failure>`, its `message` `every task passed, so the defect <ref> may be fixed: remove known_defect` |
 | `skipped` | `<skipped>`, its `message` the reason: `fail-fast`, `interrupted`, or `run stopped:` and why. Its text is the task timeline when the combination had started, so an interrupted one shows what its cancelled task was waiting for |
 | no outcome | `<error>` with the `message` `no outcome recorded`, so it never reads as a pass |
 
@@ -686,6 +689,19 @@ When `--report-junit` and `--report-json` are both given and one cannot be writt
 A case a [stopped run](#a-failure-that-is-not-the-tests) never reached is a `<testsuite>` with one skipped `<testcase>` named after the case, where `--report-json` lists it under `stopped.cases_not_started`.
 A run stopped before its first case also has a `<testsuite>` named `jig` with one `<error>` testcase named `startup`, whose `message` is `run stopped:` and the reason, so the document does not read as nothing but skipped rows.
 A character XML 1.0 does not allow, such as U+FFFF or a control character in a dimension value, is written as U+FFFD, since XML cannot carry it even as a character reference.
+
+## A known defect
+
+A combination its case's [`known_defect:`](reference.md#known_defect) covers ends as `expected_failure` when a task failed, which counts as passed, or as `unexpected_pass` when every task passed, which counts as failed.
+
+- The plain output's last line for the combination is `Scenario FAILED AS EXPECTED` with the reference, or `Scenario PASSED UNEXPECTEDLY` with the message to remove the marker.
+- The closing count adds `1 expected failure` when there is one, and the table under it lists each as `XFAILED` with `known defect: <ref>`, also under the live view and for a run of one combination.
+  An unexpected pass is `XPASSED`, and its failure report says the defect may be fixed.
+- `--report-json` gives the combination `outcome: expected_failure` or `outcome: unexpected_pass` and `known_defect` with its `ref` and `reason`, and its top-level `passed` counts an expected failure as passed.
+  Its `schema` is `2`, because a reader that knows only the other outcomes would misread these two.
+- `--report-junit` skips an expected failure and fails an unexpected pass, as [the table](#junit-xml) shows, because JUnit has no expected failure and a skipped testcase is neither green nor red to a test reporter.
+- `--report-markdown` counts expected failures in its headline, marks their rows `⚠️ expected failure` and lists them with their reference and reason after the failures.
+- `--otlp` sets `jig.known_defect` and `jig.known_defect.ref` on the combination's span, whose `test.case.result.status` is `pass` for an expected failure.
 
 ## A repeated run
 
@@ -861,7 +877,7 @@ Failures set the span status to error and propagate outward, so filtering a trac
 | `state_dump` | saving a failed namespace under `--dump-dir`. Each thing it could not save is a `state_dump.not_saved` event on it |
 | `cleanup` | the ordered teardown, which is usually the surprise. Each delete it could not do is a `cleanup.warning` event on it |
 
-Attributes use OpenTelemetry conventions where they exist: `test.suite.name`, `test.case.name`, `test.case.result.status`, `k8s.namespace.name`, `process.command_line`, `process.exit.code`, `http.request.method`, `url.full`, `server.address`, `server.port`, `http.response.status_code`, `k8s.pod.name`, `k8s.container.name`, `file.path`, `file.directory`, `error.type`, and `jig.*` for the rest: `jig.case`, `jig.combination.index`, `jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.label`, `jig.step.items`, `jig.resource.kind`/`jig.resource.name`/`jig.resource.api_version`, `jig.helm.release`, `jig.helm.chart`, `jig.operators.release` and `jig.operators.versions` (`<operator>=<version>`, comma-separated), `jig.operator`, `jig.operator.replicas` and `jig.operator.restored_after` (`passed`, `failed` or `cancelled`), `jig.namespace`, `jig.var.name`, `jig.var.value`, `jig.var.from_task`, `jig.condition`, `jig.skip.reason`, `jig.cancel.reason`, `jig.remains.window_ms`, `jig.wait.limit_ms`, `jig.elapsed_ms`, `jig.detail`, `jig.diff`, `jig.log.lines`, `jig.log.cut`, `jig.rejected`, the text a [`rejected:`](reference.md#rejected-the-request-has-to-be-refused-for-this-reason) step expects, on its step span, and `jig.service_account`, a step's [`as:`](reference.md#as-run-a-step-as-a-serviceaccount) as written, on its step span.
+Attributes use OpenTelemetry conventions where they exist: `test.suite.name`, `test.case.name`, `test.case.result.status`, `k8s.namespace.name`, `process.command_line`, `process.exit.code`, `http.request.method`, `url.full`, `server.address`, `server.port`, `http.response.status_code`, `k8s.pod.name`, `k8s.container.name`, `file.path`, `file.directory`, `error.type`, and `jig.*` for the rest: `jig.case`, `jig.combination.index`, `jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.label`, `jig.step.items`, `jig.resource.kind`/`jig.resource.name`/`jig.resource.api_version`, `jig.helm.release`, `jig.helm.chart`, `jig.operators.release` and `jig.operators.versions` (`<operator>=<version>`, comma-separated), `jig.operator`, `jig.operator.replicas` and `jig.operator.restored_after` (`passed`, `failed` or `cancelled`), `jig.namespace`, `jig.var.name`, `jig.var.value`, `jig.var.from_task`, `jig.condition`, `jig.skip.reason`, `jig.cancel.reason`, `jig.remains.window_ms`, `jig.wait.limit_ms`, `jig.elapsed_ms`, `jig.known_defect` (`expected_failure` or `unexpected_pass`) and `jig.known_defect.ref` on a combination its case's [`known_defect:`](reference.md#known_defect) covers, `jig.detail`, `jig.diff`, `jig.log.lines`, `jig.log.cut`, `jig.rejected`, the text a [`rejected:`](reference.md#rejected-the-request-has-to-be-refused-for-this-reason) step expects, on its step span, and `jig.service_account`, a step's [`as:`](reference.md#as-run-a-step-as-a-serviceaccount) as written, on its step span.
 
 **Every span below the case root names its case, its combination and its namespace.**
 Filtering on `k8s.namespace.name` or `jig.combination.index` gathers one combination's whole subtree while the run is still going, which matters because a span reaches the collector when it ends and its parents stay open until the run finishes.

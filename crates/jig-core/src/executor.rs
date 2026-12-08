@@ -544,6 +544,10 @@ pub struct RunResult {
     /// The operators the case's `operators:` installed and teardown did not remove, because the
     /// namespace was kept or the removal failed. Empty when it installed none, or removed them.
     pub kept_operators: Vec<String>,
+    /// Set when the case's `known_defect:` covers the combination and the combination reached a
+    /// verdict. `passed` already accounts for it: true for an expected failure, unless teardown
+    /// failed it, and false for an unexpected pass.
+    pub known_defect: Option<crate::events::KnownDefectOutcome>,
 }
 
 impl Runner {
@@ -598,6 +602,17 @@ impl Runner {
             .with_suite_dimensions(config.dimensions.keys())
             .with_namespaces(&extra_namespaces)
             .with_release(config.command_line.release.as_deref());
+
+        let known_defect = match &scenario.known_defect {
+            Some(defect) => match &defect.condition {
+                Some(condition) => renderer
+                    .evaluate_condition(condition)
+                    .with_context(|| format!("known_defect's 'if: {condition}'"))?
+                    .then_some(defect),
+                None => Some(defect),
+            },
+            None => None,
+        };
 
         let mut namespace_labels = stamp.labels(None);
         namespace_labels.extend(declared_namespace_labels(
@@ -736,12 +751,15 @@ impl Runner {
             self.record_pod_images(&namespace, &event_tx).await;
         }
 
+        // A failure the case's `known_defect:` expects is not one to save, stop at or keep.
+        let unexpected_failure = any_failed && (known_defect.is_none() || environmental.is_some());
+
         // Under every cleanup mode, because a CI job deletes the cluster after the run whatever jig
         // kept. Not after an interrupt, which asked for the run to end rather than for a dump that
         // can take a minute.
         if !crate::interrupt::is_interrupted()
             && let Some(dump) = &opts.dump
-            && (any_failed || dump.on == crate::dump::DumpOn::Always)
+            && (unexpected_failure || dump.on == crate::dump::DumpOn::Always)
         {
             self.dump_state(&namespace, &extra_namespaces, dump, &event_tx)
                 .await;
@@ -749,7 +767,7 @@ impl Runner {
 
         // After the dump, so the dump sees what the pause shows, and before teardown changes it.
         let kept_at_pause = match &opts.pause_on_failure {
-            Some(gate) if any_failed && !crate::interrupt::is_interrupted() => {
+            Some(gate) if unexpected_failure && !crate::interrupt::is_interrupted() => {
                 let answer = gate.arm();
                 let _ = event_tx.send(Event::Paused {
                     namespaces: namespaces.clone(),
@@ -768,7 +786,8 @@ impl Runner {
                 // A cancelled task is not a failure, so an interrupted scenario is torn down unless a
                 // task failed before the signal.
                 CleanupMode::OnSuccess => {
-                    !any_failed || self.holds_nothing(&namespaces, &applied, &event_tx).await
+                    !unexpected_failure
+                        || self.holds_nothing(&namespaces, &applied, &event_tx).await
                 }
                 CleanupMode::Never => false,
             };
@@ -804,8 +823,22 @@ impl Runner {
         // A task that failed before the signal is the verdict, so only a scenario with no failure
         // counts as abandoned.
         let cancelled = crate::interrupt::is_interrupted() && !any_failed;
+        let verdict = match known_defect {
+            Some(_) if any_failed && environmental.is_none() => {
+                Some(crate::events::KnownDefectVerdict::ExpectedFailure)
+            }
+            Some(_) if !any_failed && !cancelled && !teardown_fails_it => {
+                Some(crate::events::KnownDefectVerdict::UnexpectedPass)
+            }
+            _ => None,
+        };
+        let combination_passed = match verdict {
+            Some(crate::events::KnownDefectVerdict::ExpectedFailure) => !teardown_fails_it,
+            Some(crate::events::KnownDefectVerdict::UnexpectedPass) => false,
+            None => !any_failed && !cancelled && !teardown_fails_it,
+        };
         let result = RunResult {
-            passed: !any_failed && !cancelled && !teardown_fails_it,
+            passed: combination_passed,
             cancelled,
             tasks_passed: passed,
             tasks_failed: failed,
@@ -814,12 +847,20 @@ impl Runner {
             cleanup_elapsed,
             environmental,
             kept_operators,
+            known_defect: verdict.zip(known_defect).map(|(verdict, defect)| {
+                crate::events::KnownDefectOutcome {
+                    verdict,
+                    reference: defect.reference.clone(),
+                    reason: defect.reason.clone(),
+                }
+            }),
         };
 
         let _ = event_tx.send(Event::ScenarioCompleted {
             passed: result.passed,
             cancelled: result.cancelled,
             elapsed: result.elapsed,
+            known_defect: result.known_defect.clone(),
         });
 
         Ok(result)

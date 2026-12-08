@@ -115,6 +115,17 @@ fn the_suite_is_described_with_counts_and_default_combinations() {
     let solo = case(&description, "solo");
     assert_eq!(solo["exclusive"], true);
     assert_eq!(solo["default_combination"], "");
+    assert_eq!(solo["known_defect"], serde_json::Value::Null);
+
+    // As written: evaluating the condition would render a template.
+    assert_eq!(
+        wide["known_defect"],
+        serde_json::json!({
+            "ref": "https://github.com/stackabletech/example/issues/1",
+            "reason": "TLS is configured and not enforced",
+            "if": "dimensions.use_tls",
+        })
+    );
 }
 
 /// The contract a caller builds on: removing or renaming a field has to raise `schema`, and this
@@ -147,8 +158,13 @@ fn the_documents_fields_are_the_schema_1_set() {
             "default_combination",
             "dimensions",
             "exclusive",
+            "known_defect",
             "name"
         ]
+    );
+    assert_eq!(
+        keys(&case(&description, "wide")["known_defect"]),
+        ["if", "reason", "ref"]
     );
     assert_eq!(
         keys(&description["dimensions"][0]),

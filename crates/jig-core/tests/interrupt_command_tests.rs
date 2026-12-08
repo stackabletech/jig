@@ -44,6 +44,7 @@ async fn a_terminated_command_cancels_the_step() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
     let config = Config {
         operators: std::collections::BTreeMap::new(),

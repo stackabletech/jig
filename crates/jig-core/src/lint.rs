@@ -283,6 +283,17 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
     // `(namespace, name)` of every ServiceAccount a manifest of the case applies, the namespace as
     // lint renders it.
     let mut declared_accounts: HashSet<(String, String)> = HashSet::new();
+    if let Some(condition) = scenario
+        .known_defect
+        .as_ref()
+        .and_then(|defect| defect.condition.as_ref())
+        && let Err(error) = renderer.evaluate_condition(condition)
+    {
+        findings.push(Finding::error(
+            at,
+            format!("known_defect, 'if: {condition}': {error:#}"),
+        ));
+    }
     for task in &scenario.tasks {
         let mut names: Vec<&String> = task.vars.keys().collect();
         names.sort();

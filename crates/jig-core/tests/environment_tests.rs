@@ -74,6 +74,7 @@ fn scenario(step: Step) -> Scenario {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     }
 }
 

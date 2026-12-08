@@ -20,7 +20,7 @@ use serde::Serialize;
 
 use crate::{
     config::CommandLineValues,
-    events::{Event, StepOutcome},
+    events::{Event, KnownDefectOutcome, KnownDefectVerdict, StepOutcome},
     reactor::{NamespaceCondition, Remaining},
     style::Style,
 };
@@ -174,12 +174,41 @@ pub enum CombinationOutcome {
     /// Never ran to completion: abandoned by fail-fast, or by an interrupt. Distinct from
     /// `Failed` because nothing was tested, and from `Running` because nothing more will happen.
     Skipped(String),
+
+    /// A task failed in a combination the case's `known_defect:` covers. Counts as passed.
+    ExpectedFailure,
+
+    /// Every task passed in a combination the case's `known_defect:` covers. Counts as failed.
+    UnexpectedPass,
 }
 
 impl CombinationOutcome {
-    /// Failed or errored: the outcomes the failure report and the closing table spell out.
+    /// Failed, errored or passed unexpectedly: the outcomes the failure report and the closing
+    /// table spell out.
     pub fn is_failure(&self) -> bool {
-        matches!(self, Self::Failed | Self::Errored(_))
+        matches!(self, Self::Failed | Self::Errored(_) | Self::UnexpectedPass)
+    }
+
+    /// Every task passed, or failed as the case's `known_defect:` expects, so teardown treats it as
+    /// a pass.
+    fn torn_down_as_passed(&self) -> bool {
+        matches!(
+            self,
+            Self::Passed | Self::ExpectedFailure | Self::UnexpectedPass
+        )
+    }
+
+    /// The name `--report-json` uses.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Passed => "passed",
+            Self::Failed => "failed",
+            Self::Errored(_) => "errored",
+            Self::Skipped(_) => "skipped",
+            Self::Running => "running",
+            Self::ExpectedFailure => "expected_failure",
+            Self::UnexpectedPass => "unexpected_pass",
+        }
     }
 }
 
@@ -232,6 +261,8 @@ pub struct CombinationReport {
     /// `--pause-on-failure` stopped before its teardown, so a teardown that never ran was the
     /// answer at the prompt, whatever the cleanup mode.
     paused: bool,
+    /// The case's `known_defect:` covered the combination and it reached a verdict.
+    pub known_defect: Option<KnownDefectOutcome>,
 }
 
 /// One run of a combination that `--repeat` runs several times.
@@ -286,6 +317,7 @@ impl CombinationReport {
             pod_images: BTreeMap::new(),
             attempt: None,
             paused: false,
+            known_defect: None,
         }
     }
 
@@ -313,7 +345,7 @@ impl CombinationReport {
     /// A combination that passed and whose namespace is still there: `--cleanup never`, or a
     /// teardown that failed, possibly after deleting it.
     pub(crate) fn passed_and_left(&self) -> bool {
-        self.outcome == CombinationOutcome::Passed
+        self.outcome.torn_down_as_passed()
             && self.namespace.is_some()
             && !matches!(self.teardown, Teardown::Completed)
     }
@@ -357,7 +389,8 @@ impl CombinationReport {
                 && !self.namespace_deleted_empty
                 && self.terminating().is_none()
                 && !matches!(self.teardown, Teardown::FailedAfterDelete)
-                && self.outcome.is_failure())
+                && self.outcome.is_failure()
+                && !self.outcome.torn_down_as_passed())
     }
 
     /// The conditions holding the namespace, when teardown deleted it and it was still there.
@@ -664,6 +697,10 @@ impl RunReport {
                     task.outcome = TaskOutcome::Cancelled(crate::output::sanitize(reason));
                 }
             }
+            Event::ScenarioCompleted {
+                known_defect: Some(defect),
+                ..
+            } => entry.known_defect = Some(defect.clone()),
             other => {
                 if let (Some((kind, entry_text)), Some(task)) =
                     (detail_line(other), entry.tasks.last_mut())
@@ -677,10 +714,16 @@ impl RunReport {
     pub fn finish(&mut self, index: usize, passed: bool, elapsed: Duration) {
         if let Some(entry) = self.combinations.get_mut(&index) {
             entry.elapsed = Some(elapsed);
-            entry.outcome = if passed {
-                CombinationOutcome::Passed
-            } else {
-                CombinationOutcome::Failed
+            let verdict = entry.known_defect.as_ref().map(|defect| defect.verdict);
+            entry.outcome = match (passed, verdict) {
+                (true, Some(KnownDefectVerdict::ExpectedFailure)) => {
+                    CombinationOutcome::ExpectedFailure
+                }
+                (true, _) => CombinationOutcome::Passed,
+                (false, Some(KnownDefectVerdict::UnexpectedPass)) => {
+                    CombinationOutcome::UnexpectedPass
+                }
+                (false, _) => CombinationOutcome::Failed,
             };
         }
     }
@@ -741,7 +784,12 @@ impl RunReport {
         let warned: Vec<&CombinationReport> = self
             .combinations
             .values()
-            .filter(|c| c.outcome == CombinationOutcome::Passed && !c.cleanup_warnings.is_empty())
+            .filter(|c| {
+                matches!(
+                    c.outcome,
+                    CombinationOutcome::Passed | CombinationOutcome::ExpectedFailure
+                ) && !c.cleanup_warnings.is_empty()
+            })
             .collect();
         let total = self.combinations.len();
         let mut out = String::new();
@@ -804,6 +852,7 @@ impl RunReport {
         // reader: a failure is the product's, an error is usually the suite's or the cluster's.
         let verdict = match combination.outcome {
             CombinationOutcome::Errored(_) => "ERRORED",
+            CombinationOutcome::UnexpectedPass => "PASSED UNEXPECTEDLY",
             _ => "FAILED",
         };
         let heading = if label.is_empty() {
@@ -857,6 +906,17 @@ impl RunReport {
             for line in error.lines() {
                 let _ = writeln!(out, "  {line}");
             }
+        }
+
+        if let (CombinationOutcome::UnexpectedPass, Some(defect)) =
+            (&combination.outcome, &combination.known_defect)
+        {
+            let _ = write!(
+                out,
+                "\n  {}\n  {}\n",
+                style.bold("known_defect:"),
+                crate::output::unexpected_pass_message(&defect.reference)
+            );
         }
 
         if let Some(error) = combination.failed_by_teardown() {
@@ -1133,7 +1193,7 @@ pub fn render_run(
         .collect();
     let failed = kept
         .iter()
-        .filter(|c| c.outcome != CombinationOutcome::Passed)
+        .filter(|c| !c.outcome.torn_down_as_passed())
         .count();
     let hint = match (kept.len(), failed) {
         (0 | 1, _) => String::new(),
@@ -1183,8 +1243,10 @@ fn without_reason<'a>(diff: &'a str, reason: &str) -> &'a str {
 /// it. With `failures_only`, passed and skipped rows are left out, for the live view, whose record
 /// of each case already lists them.
 pub fn render_combinations(reports: &[RunReport], failures_only: bool, style: Style) -> String {
-    let total: usize = reports.iter().map(|r| r.combinations.len()).sum();
-    if total <= 1 {
+    let combinations = || reports.iter().flat_map(|r| r.combinations.values());
+    let total = combinations().count();
+    let expected_failure = |c: &CombinationReport| c.outcome == CombinationOutcome::ExpectedFailure;
+    if total == 0 || (total == 1 && !combinations().any(expected_failure)) {
         return String::new();
     }
     let several_cases = reports.len() > 1;
@@ -1192,8 +1254,13 @@ pub fn render_combinations(reports: &[RunReport], failures_only: bool, style: St
         .iter()
         .flat_map(|report| report.combinations.values().map(move |c| (report, c)))
         .partition(|(_, c)| c.outcome.is_failure());
+    // An expected failure is listed even under `failures_only`, so the defect's reference stays on
+    // screen.
     let rows: Vec<_> = if failures_only {
         failed
+            .into_iter()
+            .chain(rest.into_iter().filter(|(_, c)| expected_failure(c)))
+            .collect()
     } else {
         failed.into_iter().chain(rest).collect()
     };
@@ -1216,6 +1283,8 @@ pub fn render_combinations(reports: &[RunReport], failures_only: bool, style: St
             CombinationOutcome::Errored(_) => style.red("ERRORED"),
             CombinationOutcome::Skipped(_) => style.dim("SKIPPED"),
             CombinationOutcome::Running => style.yellow("RUNNING"),
+            CombinationOutcome::ExpectedFailure => style.yellow("XFAILED"),
+            CombinationOutcome::UnexpectedPass => style.red("XPASSED"),
         };
         let mut name = Vec::new();
         if several_cases {
@@ -1243,6 +1312,27 @@ pub fn render_combinations(reports: &[RunReport], failures_only: bool, style: St
         }
         if let CombinationOutcome::Errored(error) = &combination.outcome {
             let _ = writeln!(out, "{indent}{}", style.dim(headline(error)));
+        }
+        if let Some(defect) = &combination.known_defect {
+            let line = match combination.outcome {
+                CombinationOutcome::ExpectedFailure => {
+                    format!(
+                        "known defect: {}",
+                        crate::output::sanitize(&defect.reference)
+                    )
+                }
+                CombinationOutcome::UnexpectedPass => {
+                    crate::output::unexpected_pass_message(&defect.reference)
+                }
+                _ => String::new(),
+            };
+            if !line.is_empty() {
+                let _ = writeln!(out, "{indent}{}", style.dim(&line));
+            }
+            // The defect is the reason, so its tasks' errors are not repeated here.
+            if combination.outcome == CombinationOutcome::ExpectedFailure {
+                continue;
+            }
         }
         for task in combination.failed_tasks() {
             if let TaskOutcome::Failed(error) = &task.outcome {
@@ -1307,11 +1397,14 @@ impl RunReport {
             });
             let count = &mut counts[position];
             match combination.outcome {
-                CombinationOutcome::Passed => count.passed += 1,
+                CombinationOutcome::Passed | CombinationOutcome::ExpectedFailure => {
+                    count.passed += 1;
+                }
                 CombinationOutcome::Skipped(_) => count.skipped += 1,
                 CombinationOutcome::Failed
                 | CombinationOutcome::Errored(_)
-                | CombinationOutcome::Running => count.failed += 1,
+                | CombinationOutcome::Running
+                | CombinationOutcome::UnexpectedPass => count.failed += 1,
             }
         }
         counts
@@ -1372,15 +1465,17 @@ pub fn render_counts(reports: &[RunReport], cleanup: Option<Duration>) -> String
         .iter()
         .flat_map(|report| report.combinations.values())
         .collect();
-    let (mut passed, mut failed, mut skipped) = (0, 0, 0);
+    let (mut passed, mut failed, mut skipped, mut expected) = (0, 0, 0, 0);
     for combination in &combinations {
         match combination.outcome {
             CombinationOutcome::Passed => passed += 1,
             CombinationOutcome::Skipped(_) => skipped += 1,
+            CombinationOutcome::ExpectedFailure => expected += 1,
             // Never reached a verdict, which a matrix run counts as failed too.
             CombinationOutcome::Failed
             | CombinationOutcome::Errored(_)
-            | CombinationOutcome::Running => failed += 1,
+            | CombinationOutcome::Running
+            | CombinationOutcome::UnexpectedPass => failed += 1,
         }
     }
     let total = combinations.len();
@@ -1391,8 +1486,13 @@ pub fn render_counts(reports: &[RunReport], cleanup: Option<Duration>) -> String
     } else {
         "combination"
     };
+    let expected = match expected {
+        0 => String::new(),
+        1 => ", 1 expected failure".to_string(),
+        n => format!(", {n} expected failures"),
+    };
     let mut line = format!(
-        "  {passed} passed, {failed} failed, {skipped} skipped of {total} {unit}{}",
+        "  {passed} passed, {failed} failed{expected}, {skipped} skipped of {total} {unit}{}",
         if total == 1 { "" } else { "s" }
     );
     // The duration is the test's, not the command's. Cleanup is named separately so it stays out
@@ -1536,6 +1636,13 @@ pub struct CaseSummary {
 }
 
 #[derive(Debug, Serialize)]
+pub struct KnownDefectSummary {
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize)]
 pub struct CombinationSummary {
     pub index: usize,
     pub dimensions: BTreeMap<String, String>,
@@ -1567,7 +1674,12 @@ pub struct CombinationSummary {
     /// Why teardown failed, whether or not that failed the combination.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub teardown_error: Option<String>,
+    /// `passed`, `failed`, `errored`, `skipped`, `running`, `expected_failure` or
+    /// `unexpected_pass`.
     pub outcome: &'static str,
+    /// The defect behind an `expected_failure` or `unexpected_pass`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub known_defect: Option<KnownDefectSummary>,
     pub elapsed_seconds: Option<f64>,
     pub failed_task: Option<String>,
     pub error: Option<String>,
@@ -1652,12 +1764,14 @@ impl RunSummary {
         // reads this field to decide whether to retry, so an errored, skipped or still-`running`
         // combination reading as a pass is the one answer it must never get.
         let passed = stopped.is_none()
-            && cases
-                .iter()
-                .all(|case| case.combinations.iter().all(|c| c.outcome == "passed"));
+            && cases.iter().all(|case| {
+                case.combinations
+                    .iter()
+                    .all(|c| matches!(c.outcome, "passed" | "expected_failure"))
+            });
 
         Self {
-            schema: 1,
+            schema: 2,
             run_id: run_id.to_string(),
             passed,
             stopped,
@@ -1685,13 +1799,11 @@ impl RunReport {
             state_dump: c.state_dump.clone(),
             cleanup_warnings: c.cleanup_warnings.clone(),
             teardown_error: c.teardown_error.clone(),
-            outcome: match c.outcome {
-                CombinationOutcome::Passed => "passed",
-                CombinationOutcome::Failed => "failed",
-                CombinationOutcome::Errored(_) => "errored",
-                CombinationOutcome::Skipped(_) => "skipped",
-                CombinationOutcome::Running => "running",
-            },
+            outcome: c.outcome.as_str(),
+            known_defect: c.known_defect.as_ref().map(|defect| KnownDefectSummary {
+                reference: defect.reference.clone(),
+                reason: defect.reason.clone(),
+            }),
             elapsed_seconds: c.elapsed.map(|e| e.as_secs_f64()),
             failed_task: failed.map(|t| t.id.clone()),
             // A failed task's error, the combination's own when it never reached a task, or the

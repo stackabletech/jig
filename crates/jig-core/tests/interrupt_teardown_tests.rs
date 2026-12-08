@@ -50,6 +50,7 @@ async fn interrupted_teardown(cleanup: CleanupMode) -> bool {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
     let config = Config {
         operators: std::collections::BTreeMap::new(),

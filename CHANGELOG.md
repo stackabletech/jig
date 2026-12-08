@@ -7,9 +7,11 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - `jig describe` prints a suite as one JSON document: its cases with their combination counts and default combinations, dimensions, presets, operators, const names and `jig run`'s flags, for a tool that builds command lines. It only parses the files under the test directory, so it can run on a pull request nobody has reviewed.
+- A case's `known_defect:` names a product defect that makes it fail, optionally for the combinations an `if:` selects. Such a combination that fails is an expected failure and leaves the run green, and one that passes fails the run with a message to remove the marker. The reports record both, and `jig describe` lists the marker.
 
 ### Changed
 
+- `--report-json`'s `schema` is `2`, since a combination's `outcome` can be `expected_failure` or `unexpected_pass`, with the defect under `known_defect`.
 - `jig run --help` names what `--set`, `--add`, `--image`, `--fact`, `--operator`, `--case`, `--preset`, `--parallel` and the duration flags take, such as `--operator <NAME=VERSION>` and `--timeout <DURATION>`.
 
 ### Fixed

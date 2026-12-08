@@ -107,6 +107,7 @@ async fn run(reactor: Arc<MockReactor>, timeout: Duration, step: Step) -> Ended 
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
     let config = Config {
         operators: std::collections::BTreeMap::new(),

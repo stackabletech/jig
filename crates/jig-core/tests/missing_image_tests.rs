@@ -79,6 +79,7 @@ async fn run_unmatched_file(
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
     let config = Config {
         operators: std::collections::BTreeMap::new(),

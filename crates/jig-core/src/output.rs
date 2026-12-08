@@ -4,7 +4,7 @@
 use std::{fmt::Write, time::Instant};
 
 use crate::{
-    events::{Event, HttpAnswer, MatrixEvent, RejectionOutcome},
+    events::{Event, HttpAnswer, KnownDefectVerdict, MatrixEvent, RejectionOutcome},
     plan::NO_DIMENSIONS,
     style::Style,
 };
@@ -73,6 +73,14 @@ pub fn bound_value(value: Option<&str>) -> String {
         Some(_) => format!(" = {first}…"),
         None => format!(" = {first}"),
     }
+}
+
+/// What a combination that passed despite the case's `known_defect:` says, wherever it is reported.
+pub fn unexpected_pass_message(reference: &str) -> String {
+    format!(
+        "every task passed, so the defect {} may be fixed: remove known_defect",
+        sanitize(reference)
+    )
 }
 
 /// Strip escape sequences and control characters from text jig did not produce.
@@ -784,13 +792,35 @@ impl EventFormatter {
                 passed,
                 cancelled,
                 elapsed,
+                known_defect,
             } => {
-                let status = match (passed, cancelled) {
-                    (true, _) => s.green("PASSED"),
-                    (false, true) => s.yellow("CANCELLED"),
-                    (false, false) => s.red("FAILED"),
-                };
-                format!("{ts} Scenario {status} ({:.1}s)", elapsed.as_secs_f64())
+                let elapsed = elapsed.as_secs_f64();
+                match known_defect {
+                    Some(defect)
+                        if defect.verdict == KnownDefectVerdict::ExpectedFailure && *passed =>
+                    {
+                        format!(
+                            "{ts} Scenario {} ({elapsed:.1}s): known defect {}",
+                            s.yellow("FAILED AS EXPECTED"),
+                            sanitize(&defect.reference)
+                        )
+                    }
+                    Some(defect) if defect.verdict == KnownDefectVerdict::UnexpectedPass => {
+                        format!(
+                            "{ts} Scenario {} ({elapsed:.1}s): {}",
+                            s.red("PASSED UNEXPECTEDLY"),
+                            unexpected_pass_message(&defect.reference)
+                        )
+                    }
+                    _ => {
+                        let status = match (passed, cancelled) {
+                            (true, _) => s.green("PASSED"),
+                            (false, true) => s.yellow("CANCELLED"),
+                            (false, false) => s.red("FAILED"),
+                        };
+                        format!("{ts} Scenario {status} ({elapsed:.1}s)")
+                    }
+                }
             }
             Event::CheckStarted { task_id, command } => {
                 format!("{ts} [{task_id}] check: {}", command_headline(command))

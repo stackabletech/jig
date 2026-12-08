@@ -353,7 +353,7 @@ tasks:
       - run: kubectl -n {{ namespace }} get pods
 ```
 
-Seven top-level keys, `dimensions:`, `consts:`, `teardown:`, `exclusive:`, `namespaces:`, `operators:` and `tasks:`.
+Eight top-level keys, `dimensions:`, `consts:`, `teardown:`, `exclusive:`, `known_defect:`, `namespaces:`, `operators:` and `tasks:`.
 An unknown key is an error.
 `teardown:` overrides [`jig.yaml`'s](#teardown) for this case.
 
@@ -441,6 +441,32 @@ The default is `false`.
 Both are enforced with a Lease per run in `kube-system`, which [An exclusive case](operations.md#an-exclusive-case) describes with the refusals and their exit codes.
 Every run needs [permission for its Lease](operations.md#the-leases-permissions), and one with an exclusive case is refused without it.
 Nothing stops a `kubectl` or `helm` command run by hand.
+
+### `known_defect:`
+
+```yaml
+known_defect:
+  ref: https://github.com/stackabletech/trino-operator/issues/<number>
+  reason: with internal TLS the nodes still announce http:// URIs
+  if: dimensions.use_internal_tls
+```
+
+Mark a case that fails because of a defect in the product, so a run stays green while the defect is there and turns red once it is fixed.
+
+| Key | | |
+| --- | --- | --- |
+| `ref` | required, not empty | the issue URL or another name the defect is tracked under, printed with every expected failure |
+| `reason` | required, not empty | one line on what fails |
+| `if` | optional | which combinations the defect covers, in the language of a [task's `if:`](#tasks), so it reads dimensions, consts and facts. Every combination when absent |
+
+- **A covered combination in which a task fails is an expected failure, and counts as passed.** The run exits `0` for it, `--fail-fast` and `--pause-on-failure` do not stop at it, `--dump-dir` saves nothing for it unless `--dump-on always` is given, and `--cleanup on-success` deletes its namespace.
+- **A covered combination in which every task passes fails**, with `every task passed, so the defect <ref> may be fixed: remove known_defect`.
+- A combination the `if:` does not cover, one that errored and one that was interrupted are judged as without the marker, and a teardown that fails under [`teardown: must_succeed`](#teardown) still fails a covered one.
+
+Any failed task makes an expected failure, so a case broken in a second way stays green.
+Keep the case to the claim the defect breaks.
+A misspelt name in `if:` fails the combination before its namespace is created, and `jig lint` reports it.
+What each report records is in [A known defect](operations.md#a-known-defect).
 
 ### `namespaces:`
 

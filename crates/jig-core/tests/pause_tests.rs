@@ -55,6 +55,7 @@ fn scenario(broken: bool) -> Scenario {
             if_condition: broken.then(|| "dimensions.nosuch | length > 0".to_string()),
             vars: HashMap::default(),
         }],
+        known_defect: None,
     }
 }
 

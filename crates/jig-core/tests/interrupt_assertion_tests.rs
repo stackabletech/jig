@@ -44,6 +44,7 @@ async fn an_interrupted_assertion_wait_cancels_the_step() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
     let config = Config {
         operators: std::collections::BTreeMap::new(),

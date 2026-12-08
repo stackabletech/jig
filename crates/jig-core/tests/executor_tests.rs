@@ -127,6 +127,7 @@ async fn executor_creates_and_deletes_namespace() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let result = runner
@@ -180,6 +181,7 @@ async fn executor_applies_manifests() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -241,6 +243,7 @@ async fn executor_assertion_passes_immediately() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -295,6 +298,7 @@ async fn executor_assertion_timeout() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -351,6 +355,7 @@ async fn executor_dag_ordering() {
                 vars: HashMap::default(),
             },
         ],
+        known_defect: None,
     };
 
     let result = runner
@@ -402,6 +407,7 @@ async fn executor_run_step() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let result = runner
@@ -449,6 +455,7 @@ async fn executor_cleanup_on_success_only() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let _ = runner
@@ -496,6 +503,7 @@ async fn cleanup_is_timed_separately_from_the_run() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let result = runner
@@ -538,6 +546,7 @@ async fn teardown_checks_the_namespace_more_often_than_the_assertion_interval() 
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![],
+        known_defect: None,
     };
 
     let started = tokio::time::Instant::now();
@@ -587,6 +596,7 @@ async fn a_run_that_skipped_cleanup_reports_no_cleanup_time() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let result = runner
@@ -635,6 +645,7 @@ async fn executor_no_cleanup_on_failure_with_on_success_mode() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -703,6 +714,7 @@ async fn task_timeout_bounds_the_whole_task_not_each_assertion_document() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -760,6 +772,7 @@ async fn run_step_is_bounded_by_the_deadline() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let started = std::time::Instant::now();
@@ -840,6 +853,7 @@ async fn run_under_short_deadline_in(
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
     let result = runner
         .run_scenario(
@@ -1139,6 +1153,7 @@ async fn check_step_retries_until_the_command_succeeds() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let result = runner
@@ -1192,6 +1207,7 @@ async fn check_step_fails_when_the_deadline_passes() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let result = runner
@@ -1241,6 +1257,7 @@ async fn run_step_captures_output_when_it_succeeds() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     runner
@@ -1288,6 +1305,7 @@ async fn run_step_captures_output_when_it_fails() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let result = runner
@@ -1408,6 +1426,7 @@ async fn check_step_captures_output_of_the_attempt_that_passed() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     runner
@@ -1452,6 +1471,7 @@ async fn absent_assertion_passes_when_the_resource_is_gone() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -1512,6 +1532,7 @@ async fn absent_assertion_fails_while_the_resource_still_exists() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -1558,6 +1579,7 @@ async fn an_assertion_declaring_another_namespace_fails_the_task() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -1609,6 +1631,7 @@ async fn an_assertion_declaring_a_namespace_on_a_cluster_scoped_kind_fails_the_t
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -1669,6 +1692,7 @@ async fn cleanup_tears_down_in_order_before_deleting_the_namespace() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let result = runner
@@ -1720,6 +1744,7 @@ async fn cleanup_deletes_applied_resources_in_reverse_order() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -1797,6 +1822,7 @@ async fn run_with_failing_teardown(
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
     let config = Config {
         operators: std::collections::BTreeMap::new(),
@@ -1902,6 +1928,7 @@ async fn a_namespace_still_terminating_after_teardown_is_reported_with_what_hold
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
     let opts = RunOptions {
         pause_on_failure: None,
@@ -1960,6 +1987,7 @@ async fn remaining_after_stuck_teardown(reactor: MockReactor) -> Remaining {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
     let opts = RunOptions {
         pause_on_failure: None,
@@ -2110,6 +2138,7 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
                 vars: HashMap::default(),
             },
         ],
+        known_defect: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -2179,6 +2208,7 @@ async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let result = runner
@@ -2264,6 +2294,7 @@ async fn a_claim_that_stays_true_survives_its_remains_window() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -2340,6 +2371,7 @@ async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -2420,6 +2452,7 @@ async fn running_out_of_task_deadline_mid_window_is_a_failure() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -2482,6 +2515,7 @@ async fn a_check_command_must_keep_passing_for_its_remains_window() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let result = runner
@@ -2531,6 +2565,7 @@ async fn a_check_failing_in_its_remains_window_reports_the_failing_output() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     runner
@@ -2586,6 +2621,7 @@ async fn failure_diagnostics(reactor: MockReactor) -> String {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     runner
@@ -3031,6 +3067,7 @@ async fn a_command_failure_reports_only_warnings_from_while_it_ran() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
     runner
         .run_scenario(
@@ -3107,6 +3144,7 @@ async fn every_wrong_assertion_in_a_file_is_reported_in_one_run() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let result = runner
@@ -3198,6 +3236,7 @@ async fn the_cluster_diagnostics_are_not_repeated_under_every_failure() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     runner
@@ -3261,6 +3300,7 @@ async fn run_task(reactor: MockReactor, task: Task) -> (bool, Vec<Event>) {
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![task],
+        known_defect: None,
     };
     let result = runner
         .run_scenario(
@@ -3429,6 +3469,7 @@ async fn a_program_that_does_not_exist_fails_before_anything_is_copied() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let result = runner
@@ -3485,6 +3526,7 @@ async fn a_run_step_is_anchored_to_the_case_directory() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let case_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -3617,6 +3659,7 @@ spec:
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let result = runner
@@ -3684,6 +3727,7 @@ async fn a_patch_reports_its_target_by_the_rendered_name() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     runner
@@ -3755,6 +3799,7 @@ async fn a_polling_assertion_reports_what_is_wrong_before_the_deadline() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let _ = runner
@@ -3912,6 +3957,7 @@ async fn the_remains_hold_is_bounded_by_the_deadline() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let started = std::time::Instant::now();
@@ -3979,6 +4025,7 @@ async fn a_program_step_survives_a_space_in_every_path_it_builds() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     runner
@@ -4064,6 +4111,7 @@ async fn run_program_step(reactor: MockReactor) -> (Arc<MockReactor>, Vec<Event>
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     runner
@@ -4250,6 +4298,7 @@ fn single_manifest_scenario(path: &str) -> Scenario {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     }
 }
 
@@ -4479,6 +4528,7 @@ async fn an_if_that_cannot_be_evaluated_fails_its_task_and_still_tears_down() {
             ),
             task("after", &["conditional"], None),
         ],
+        known_defect: None,
     };
 
     let result = runner
@@ -4526,6 +4576,7 @@ fn failing_scenario() -> Scenario {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     }
 }
 
@@ -4652,6 +4703,7 @@ async fn a_passing_scenario_is_not_dumped() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let (result, events) = run_with_dump(&reactor, &scenario, &opts).await;
@@ -4688,6 +4740,7 @@ async fn a_passing_scenario_is_dumped_under_dump_on_always() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let (result, events) = run_with_dump(&reactor, &scenario, &opts).await;
@@ -5033,6 +5086,7 @@ async fn passes(
             if_condition: if_condition.map(str::to_string),
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
     runner
         .run_scenario(
@@ -5071,6 +5125,7 @@ async fn a_manifest_with_no_documents_fails_its_step() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let result = runner
@@ -5212,6 +5267,7 @@ async fn what_the_pods_ran_is_read_before_teardown() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     runner

@@ -37,6 +37,7 @@ async fn an_interrupted_scenario_is_cancelled_rather_than_passed() {
             if_condition: None,
             vars: HashMap::default(),
         }],
+        known_defect: None,
     };
 
     let config = Config {

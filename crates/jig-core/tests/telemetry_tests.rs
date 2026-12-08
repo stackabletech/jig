@@ -89,6 +89,7 @@ fn a_run_nests_step_inside_task_inside_combination_inside_case() {
             passed: true,
             cancelled: false,
             elapsed: Duration::from_secs(12),
+            known_defect: None,
         },
     );
     telemetry.finish();
@@ -118,6 +119,50 @@ fn a_run_nests_step_inside_task_inside_combination_inside_case() {
     assert_eq!(step.span_context.trace_id(), case.span_context.trace_id());
 }
 
+/// An expected failure is a pass to `test.case.result.status`, so the verdict and the defect are
+/// jig's own attributes.
+#[test]
+fn a_known_defect_puts_its_verdict_and_ref_on_the_combination() {
+    let (telemetry, exporter) = sink("trino-tls");
+    telemetry.plan(0, vec![("use_internal_tls".into(), "true".into())]);
+    telemetry.record(
+        Some(0),
+        &Event::ScenarioStarted {
+            name: "trino-tls".into(),
+            namespace: "jig-trino-tls-abcd".into(),
+        },
+    );
+    telemetry.record(
+        Some(0),
+        &Event::ScenarioCompleted {
+            passed: true,
+            cancelled: false,
+            elapsed: Duration::from_secs(1),
+            known_defect: Some(jig_core::events::KnownDefectOutcome {
+                verdict: jig_core::events::KnownDefectVerdict::ExpectedFailure,
+                reference: "trino internal TLS".into(),
+                reason: "not enforced".into(),
+            }),
+        },
+    );
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let combination = named(&spans, "combination use_internal_tls=true");
+    assert_eq!(
+        attribute(combination, "jig.known_defect").as_deref(),
+        Some("expected_failure")
+    );
+    assert_eq!(
+        attribute(combination, "jig.known_defect.ref").as_deref(),
+        Some("trino internal TLS")
+    );
+    assert_eq!(
+        attribute(combination, "test.case.result.status").as_deref(),
+        Some("pass")
+    );
+}
+
 #[test]
 fn a_combination_carries_its_dimensions_and_namespace() {
     let (telemetry, exporter) = sink("zk-smoke");
@@ -141,6 +186,7 @@ fn a_combination_carries_its_dimensions_and_namespace() {
             passed: true,
             cancelled: false,
             elapsed: Duration::from_secs(1),
+            known_defect: None,
         },
     );
     telemetry.finish();
@@ -295,6 +341,7 @@ fn a_failed_scenario_marks_its_combination() {
             passed: false,
             cancelled: false,
             elapsed: Duration::from_secs(30),
+            known_defect: None,
         },
     );
     telemetry.finish();
@@ -886,6 +933,7 @@ fn a_cancelled_task_is_not_an_error() {
             passed: false,
             cancelled: true,
             elapsed: Duration::from_secs(4),
+            known_defect: None,
         },
     );
     telemetry.finish();

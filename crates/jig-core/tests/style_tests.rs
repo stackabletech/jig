@@ -7,6 +7,7 @@ fn scenario_completed(passed: bool) -> Event {
         passed,
         cancelled: false,
         elapsed: Duration::from_secs(3),
+        known_defect: None,
     }
 }
 

@@ -3,6 +3,11 @@ dimensions:
   - use_tls
   - flavour
 
+known_defect:
+  ref: https://github.com/stackabletech/example/issues/1
+  reason: TLS is configured and not enforced
+  if: dimensions.use_tls
+
 consts:
   case_secret: "fixture-case-const-value"
 

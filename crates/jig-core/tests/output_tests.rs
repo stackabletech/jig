@@ -141,6 +141,7 @@ fn format_scenario_completed_passed() {
         passed: true,
         cancelled: false,
         elapsed: Duration::from_secs_f64(12.5),
+        known_defect: None,
     };
     let output = format_event(&event);
     assert!(output.contains("PASSED"));
@@ -258,6 +259,7 @@ fn a_cancelled_task_and_scenario_do_not_read_as_failed() {
         passed: false,
         cancelled: true,
         elapsed: Duration::from_secs(4),
+        known_defect: None,
     });
     assert!(scenario.contains("CANCELLED"), "{scenario}");
     assert!(!scenario.contains("FAILED"), "{scenario}");

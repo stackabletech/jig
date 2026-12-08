@@ -21,6 +21,33 @@ pub enum StepOutcome {
     Cancelled,
 }
 
+/// What a combination the case's `known_defect:` covers came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KnownDefectVerdict {
+    /// A task failed, as the defect predicts. The combination passes.
+    ExpectedFailure,
+    /// Every task passed, so the defect may be fixed. The combination fails.
+    UnexpectedPass,
+}
+
+impl KnownDefectVerdict {
+    /// The name `--report-json` and `--otlp` use.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ExpectedFailure => "expected_failure",
+            Self::UnexpectedPass => "unexpected_pass",
+        }
+    }
+}
+
+/// A combination's [`KnownDefectVerdict`], with the defect it is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownDefectOutcome {
+    pub verdict: KnownDefectVerdict,
+    pub reference: String,
+    pub reason: String,
+}
+
 /// How the API server answered a request a `rejected:` step expected it to refuse, or how the
 /// step's command exited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -386,11 +413,12 @@ pub enum Event {
         stderr: String,
     },
     /// `cancelled` as in `RunResult`: an interrupted scenario is never `passed`, and it did not
-    /// fail either.
+    /// fail either. `known_defect` as in `RunResult`.
     ScenarioCompleted {
         passed: bool,
         cancelled: bool,
         elapsed: Duration,
+        known_defect: Option<KnownDefectOutcome>,
     },
     /// Under `--pause-on-failure`: a task failed, every task has ended, and the scenario waits
     /// before teardown for an answer at the terminal. `namespaces` is the run's own first.

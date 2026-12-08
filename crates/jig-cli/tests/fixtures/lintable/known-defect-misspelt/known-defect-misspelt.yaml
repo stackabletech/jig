@@ -1,0 +1,12 @@
+dimensions:
+  - version
+
+known_defect:
+  ref: https://github.com/stackabletech/example/issues/1
+  reason: fails on 2.0
+  if: dimensions.verison == "2.0"
+
+tasks:
+  - id: noop
+    steps:
+      - run: "true"
