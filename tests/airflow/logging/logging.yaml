@@ -80,18 +80,23 @@ tasks:
           args: [--component, scheduler, --component, dag_processor]
 
   # Each Celery worker serves its task logs on 8793 for the webserver. The token it wants is
-  # internal to Airflow, so a 403 is the proof the endpoint is up.
+  # internal to Airflow, so a 403 is the proof the endpoint is up. `/log` redirects to `/log/` with a
+  # 307, which an http: step does not follow.
   - id: check-log-endpoint
     if: dimensions.executor == "celery"
     needs: [check-health]
     timeout: 4m
     steps:
-      - check: >-
-          test "$(kubectl -n {{ namespace }} exec airflow-webserver-custom-log-config-0 -c airflow --
-          curl -s -o /dev/null -w '%{http_code}' http://airflow-worker-custom-log-config-headless:8793/log)" = 403
-      - check: >-
-          test "$(kubectl -n {{ namespace }} exec airflow-webserver-automatic-log-config-0 -c airflow --
-          curl -s -o /dev/null -w '%{http_code}' http://airflow-worker-automatic-log-config-headless:8793/log)" = 403
+      - check:
+          http: http://airflow-worker-custom-log-config-headless:8793/log/
+          pod: python-0
+          response:
+            status: 403
+      - check:
+          http: http://airflow-worker-automatic-log-config-headless:8793/log/
+          pod: python-0
+          response:
+            status: 403
 
   # The example DAGs start paused, so without a run no task pod exists and the task pod filters stay
   # at zero. A Celery worker logs on its own.
