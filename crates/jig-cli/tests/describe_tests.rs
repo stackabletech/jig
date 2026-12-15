@@ -353,6 +353,20 @@ fn run_flags_carry_their_syntax() {
     }
 }
 
+#[test]
+fn the_case_flag_of_jig_run_is_repeatable() {
+    let description = describe(Path::new(FIXTURE));
+    let case = description["run_flags"]
+        .as_array()
+        .expect("run_flags")
+        .iter()
+        .find(|flag| flag["long"] == "case")
+        .expect("no --case")
+        .clone();
+
+    assert_eq!(case["repeatable"], true);
+}
+
 /// A template is never rendered, so `get_env` in a case or `jig.yaml` reaches nothing.
 #[test]
 fn a_template_reading_the_environment_is_not_rendered() {

@@ -68,3 +68,11 @@ fn a_failed_case_stops_the_cases_after_it_in_a_matrix_run() {
     let (output, cluster, report) = run_failing_cases("fail-fast-matrix", &["--all"]);
     assert_second_case_skipped(&output, &cluster, &report);
 }
+
+/// Named cases run in the suite's order, so the first named is not the first to run.
+#[test]
+fn fail_fast_skips_the_named_cases_after_the_failed_one() {
+    let (output, cluster, report) =
+        run_failing_cases("fail-fast-named", &["--case", "b-fail", "--case", "a-fail"]);
+    assert_second_case_skipped(&output, &cluster, &report);
+}

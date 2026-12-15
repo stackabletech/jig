@@ -1,0 +1,7 @@
+dimensions:
+  - product_version
+
+tasks:
+  - id: check
+    steps:
+      - run: "echo {{ dimensions.product_version.custom_image }}"

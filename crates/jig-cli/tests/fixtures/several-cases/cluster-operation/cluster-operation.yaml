@@ -1,0 +1,8 @@
+dimensions:
+  - product_version: last
+  - use_tls
+
+tasks:
+  - id: check
+    steps:
+      - run: "true"

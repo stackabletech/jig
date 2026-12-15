@@ -802,7 +802,7 @@ impl RunSelection {
 }
 
 /// Resolves the preset in effect and the run's overrides, as `jig run` does and as `jig list`
-/// describes. Refuses `case` together with a preset that has `cases:`, and whatever
+/// describes. Refuses `case_named` together with a preset that has `cases:`, and whatever
 /// [`command_line_overrides`] refuses.
 pub fn select_run(
     config: &Config,
@@ -811,7 +811,7 @@ pub fn select_run(
     images: &[(String, String)],
     preset: Option<&str>,
     all: bool,
-    case: Option<&str>,
+    case_named: bool,
 ) -> Result<RunSelection> {
     let preset = match preset {
         Some(name) => Some(name.to_string()),
@@ -822,7 +822,7 @@ pub fn select_run(
     let declared = preset.as_ref().and_then(|name| config.presets.get(name));
     let others = declared.and_then(|p| p.others.clone());
     let cases = declared.and_then(|p| p.cases.clone());
-    if cases.is_some() && case.is_some() {
+    if cases.is_some() && case_named {
         anyhow::bail!(
             "cannot use --case with a preset that has cases:. Use --set to override individual \
              dimensions instead."
