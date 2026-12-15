@@ -206,9 +206,11 @@ struct RunArgs {
     #[arg(help_heading = WHAT, long)]
     config: Option<PathBuf>,
 
-    /// Run a specific test case
+    /// Run only this case. Repeatable to run several, in the suite's order; each runs its
+    /// default combination unless --all or --preset is given. An unknown or repeated name, or a
+    /// preset with cases:, is refused
     #[arg(help_heading = WHAT, long, value_name = "NAME")]
-    case: Option<String>,
+    case: Vec<String>,
 
     /// Run all dimension combinations
     #[arg(help_heading = WHAT, long)]
@@ -928,20 +930,22 @@ fn parse_key_value(s: &str) -> Result<(String, String), String> {
     Ok((s[..pos].to_string(), s[pos + 1..].to_string()))
 }
 
-/// The cases `selection` runs, out of `cases`, narrowed to `case` when one is named. Exits
-/// refusing the command when that leaves none.
+/// The cases `selection` runs, out of `cases`, narrowed to `named` unless it is empty, in the
+/// order of `cases`. Exits refusing the command when a name is given twice, when a name is none
+/// of `cases`, or when that leaves none.
 fn selected_cases(
     cases: Vec<jig_core::config::TestCase>,
-    case: Option<&str>,
+    named: &[&str],
     selection: &RunSelection,
     test_directory: &Path,
 ) -> Vec<jig_core::config::TestCase> {
-    if let Some(name) = case {
-        refuse_unknown_case(name, &cases, test_directory);
-    }
+    refuse_repeated_cases(named);
+    refuse_unknown_cases(named, &cases, test_directory);
     let selected: Vec<_> = cases
         .into_iter()
-        .filter(|c| case.is_none_or(|name| c.name == name) && selection.runs_case(&c.name))
+        .filter(|c| {
+            (named.is_empty() || named.contains(&c.name.as_str())) && selection.runs_case(&c.name)
+        })
         .collect();
     if selected.is_empty() {
         // A named case is here, and `select_run` refuses it with a preset that has `cases:`.
@@ -957,16 +961,47 @@ fn selected_cases(
     selected
 }
 
-/// Exits refusing the command when `name` is none of `cases`, listing them.
-fn refuse_unknown_case(name: &str, cases: &[jig_core::config::TestCase], test_directory: &Path) {
-    if cases.iter().any(|c| c.name == name) {
+/// Exits refusing the command when a name is in `named` more than once, naming each such name.
+fn refuse_repeated_cases(named: &[&str]) {
+    let mut repeated: Vec<&str> = Vec::new();
+    for (i, name) in named.iter().enumerate() {
+        if named[..i].contains(name) && !repeated.contains(name) {
+            repeated.push(name);
+        }
+    }
+    if repeated.is_empty() {
         return;
     }
-    let names: Vec<&str> = cases.iter().map(|c| c.name.as_str()).collect();
+    let quoted: Vec<String> = repeated.iter().map(|name| format!("'{name}'")).collect();
     errln!(
-        "No case '{name}' in {}. Its cases: {}",
+        "--case {} given more than once. Name each case once",
+        quoted.join(", ")
+    );
+    exit(EXIT_REFUSED);
+}
+
+/// Exits refusing the command when any of `named` is none of `cases`, naming all of them in one
+/// error and listing `cases`.
+fn refuse_unknown_cases(
+    named: &[&str],
+    cases: &[jig_core::config::TestCase],
+    test_directory: &Path,
+) {
+    let unknown: Vec<String> = named
+        .iter()
+        .filter(|name| !cases.iter().any(|c| c.name == **name))
+        .map(|name| format!("'{name}'"))
+        .collect();
+    if unknown.is_empty() {
+        return;
+    }
+    let suite: Vec<&str> = cases.iter().map(|c| c.name.as_str()).collect();
+    errln!(
+        "No {} {} in {}. Its cases: {}",
+        if unknown.len() == 1 { "case" } else { "cases" },
+        unknown.join(", "),
         test_directory.display(),
-        names.join(", ")
+        suite.join(", ")
     );
     exit(EXIT_REFUSED);
 }
@@ -1661,7 +1696,7 @@ fn list_cases(
     }
 
     let filtered: Vec<_> = if let Some(name) = case {
-        refuse_unknown_case(name, &cases, &test_directory);
+        refuse_unknown_cases(&[name], &cases, &test_directory);
         cases.into_iter().filter(|c| c.name == name).collect()
     } else {
         cases
@@ -1671,12 +1706,12 @@ fn list_cases(
         let config = Config::from_file(&config_path(config, &test_directory))?;
 
         // Every combination, as `--all` would run them, or the named preset's.
-        let listed = select_run(&config, &[], &[], &[], preset, true, case)?;
+        let listed = select_run(&config, &[], &[], &[], preset, true, case.is_some())?;
         // What the same command without `--all` picks, which is what "(default)" and
         // the example name. It refuses what that run refuses.
-        let plain_run = select_run(&config, &[], &[], &[], preset, false, case)?;
+        let plain_run = select_run(&config, &[], &[], &[], preset, false, case.is_some())?;
 
-        let cases_to_show = selected_cases(filtered, case, &listed, &test_directory);
+        let cases_to_show = selected_cases(filtered, case.as_slice(), &listed, &test_directory);
 
         let mut plan = jig_core::plan::plan_with_default(
             &listed.config,
@@ -1911,7 +1946,7 @@ fn render(
     refuse_wrong_test_directory(&test_directory, config.as_deref());
     let config = Config::from_file(&config_path(config, &test_directory))?;
     let cases = discover_test_cases(&test_directory)?;
-    refuse_unknown_case(case, &cases, &test_directory);
+    refuse_unknown_cases(&[case], &cases, &test_directory);
     let tc = cases
         .iter()
         .find(|c| c.name == case)
@@ -1999,7 +2034,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         &images,
         preset.as_deref(),
         all,
-        case.as_deref(),
+        !case.is_empty(),
     )?;
     selection.config.command_line.release.clone_from(&release);
     let preset_line = selection.preset.as_ref().map(|name| {
@@ -2023,7 +2058,8 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     } else {
         jig_core::suite_operators::wanted(&config.operators, &operator_versions, &skip_operators)?
     };
-    let cases = selected_cases(cases, case.as_deref(), &selection, &test_directory);
+    let named: Vec<&str> = case.iter().map(String::as_str).collect();
+    let cases = selected_cases(cases, &named, &selection, &test_directory);
 
     // One id for the whole invocation, so every combination's objects share it and
     // `-l jig.stackable.tech/run=<id>` selects the run rather than one namespace.

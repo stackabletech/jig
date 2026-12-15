@@ -733,6 +733,7 @@ Creating the clusters and starting the jobs is CI's, as in [the example below](#
   Combination 1 goes to shard 1, combination 2 to shard 2, combination n+1 to shard 1 again.
   So the parts differ in size by one at most, and every job computes the same split from the same checkout and flags.
 - Every job has to pass the same `--all`, `--preset`, `--set`, `--case`, `--add` and `--image`, since they decide what is being split.
+  Several `--case` flags have to name the same cases in every job, in any order, since the cases run in the suite's order.
   Adding a case or a dimension value moves combinations between shards, which does not matter between runs.
 - A combination's `--repeat` attempts stay in one shard.
 - A shard that gets no combination, because n is larger than the run, runs nothing and exits `0`.

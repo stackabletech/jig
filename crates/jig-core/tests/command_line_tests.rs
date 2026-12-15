@@ -419,7 +419,7 @@ fn a_selection_leaves_the_loaded_config_as_jig_yaml_says() {
         &pairs(&[("zookeeper_version", "oci.example.com/zk:1")]),
         None,
         false,
-        None,
+        false,
     )
     .unwrap();
 

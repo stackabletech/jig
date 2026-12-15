@@ -1,0 +1,18 @@
+# Three cases for naming several with `--case`: `logging` expands the image dimension and reads its
+# custom image, `cluster-operation` narrows it to `last` and expands `use_tls` but reads no image,
+# and `znode` expands nothing and declares the const `greeting`.
+dimensions:
+  product_version:
+    type: image
+    # The default is also the last declared value, so `logging` alone and `cluster-operation`
+    # select the same version, and an `--image` over both is refused only for the case that does
+    # not read it.
+    values: ["3.0.0", "2.0.0", "1.0.0"]
+    default: "1.0.0"
+  use_tls:
+    type: bool
+
+presets:
+  smoke:
+    cases:
+      - logging

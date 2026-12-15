@@ -36,7 +36,7 @@ test directory          tests/trino/            one operator's tests
 ```
 
 - A **case** is a directory containing `<dirname>.yaml`.
-  `jig run --case smoke` runs one.
+  `jig run --case smoke` runs one, and `jig run --case smoke --case logging` runs those two.
 - A **dimension** is something the run varies: a product version, a bool.
   A case declares which ones it uses.
 - A **combination** is one set of dimension values.
@@ -2246,7 +2246,7 @@ See [How a run is put together](#how-a-run-is-put-together).
 
 | Flag | Default | |
 | --- | --- | --- |
-| `--case <name>` | all cases | run one case |
+| `--case <name>` | all cases | run only this case. Repeatable, to run several in one run, in the suite's order whatever the order of the flags. Each runs its default combination unless `--all` or an explicit `--preset` is given, as it would alone. Every unknown name is refused in one error, and so is a name given twice. Refused with a preset that has `cases:` |
 | `--all` | | run every dimension combination |
 | `--preset <name>` | `default_preset` | pin dimensions and narrow cases. Given explicitly, implies `--all` for what it does not pin |
 | `--set <pairs>` | | pin dimensions, repeatable *and* comma-separated, so a whole combination from `list cases --expanded` pastes at once. One value per dimension. `last` is understood. A name that is not a dimension replaces a const, see [Replacing a const for one run](#replacing-a-const-for-one-run) |

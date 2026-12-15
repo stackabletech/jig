@@ -180,7 +180,7 @@ pub fn describe(test_directory: &Path, config: Option<&Path>) -> Result<Descript
         scenarios.push(scenario);
     }
 
-    let plain = select_run(&config, &[], &[], &[], None, false, None)?;
+    let plain = select_run(&config, &[], &[], &[], None, false, false)?;
     let plain_cases = cases_of(&cases, |name| plain.runs_case(name));
     let plain_plan = plan(
         &plain.config,
@@ -189,7 +189,7 @@ pub fn describe(test_directory: &Path, config: Option<&Path>) -> Result<Descript
         plain.others.as_deref(),
         false,
     )?;
-    let all = select_run(&config, &[], &[], &[], None, true, None)?;
+    let all = select_run(&config, &[], &[], &[], None, true, false)?;
     let all_plan = plan(
         &all.config,
         &cases,
@@ -201,7 +201,7 @@ pub fn describe(test_directory: &Path, config: Option<&Path>) -> Result<Descript
     preset_names.sort();
     let mut preset_plans = BTreeMap::new();
     for name in &preset_names {
-        let selection = select_run(&config, &[], &[], &[], Some(name), false, None)?;
+        let selection = select_run(&config, &[], &[], &[], Some(name), false, false)?;
         let selected = cases_of(&cases, |case| selection.runs_case(case));
         let planned = plan(
             &selection.config,

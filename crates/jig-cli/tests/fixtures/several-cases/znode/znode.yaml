@@ -1,0 +1,7 @@
+consts:
+  greeting: hello
+
+tasks:
+  - id: check
+    steps:
+      - run: "echo {{ consts.greeting }}"
