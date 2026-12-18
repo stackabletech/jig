@@ -695,3 +695,46 @@ fn a_run_with_an_operators_case_is_refused_without_an_executable_stackablectl_on
 
     std::fs::remove_dir_all(&dir).expect("remove the PATH directory");
 }
+
+#[tokio::test]
+async fn a_release_description_the_operators_step_cannot_read_fails_the_step_naming_the_command_and_its_release_file()
+ {
+    let reactor = Arc::new(MockReactor::new());
+    let describe = "stackablectl release describe '26.11' -o json --no-cache --release-file \
+                    './releases.yaml'";
+    reactor.set_command_result(
+        describe,
+        0,
+        "The current stackablectl version (1.5.2) is out-of-date.\n\
+         {\"products\":{\"zookeeper\":{\"operatorVersion\":\"26.11.0\"}}}",
+        "",
+    );
+    reactor.pass_unknown_commands();
+    let scenario: Scenario = yaml_serde::from_str(
+        "exclusive: true
+operators:
+  release: \"26.11\"
+  install: [zookeeper]
+  release_file: releases.yaml
+  timeout: 2s
+tasks:
+  - id: work
+    steps:
+      - run: 'true'",
+    )
+    .expect("the scenario parses");
+
+    let (result, events) = run(&reactor, &scenario, CleanupMode::Always).await;
+
+    assert!(!result.passed, "{events:#?}");
+    assert_eq!(result.environmental, None, "{events:#?}");
+    let error = task_failure(&events, "install-operators").expect("the install fails");
+    assert!(
+        error.contains(&format!("`{describe}` did not print a JSON object")),
+        "{error}"
+    );
+    assert!(
+        error.contains("\n    The current stackablectl version (1.5.2) is out-of-date.\n"),
+        "{error}"
+    );
+}

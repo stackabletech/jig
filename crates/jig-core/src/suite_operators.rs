@@ -66,8 +66,9 @@ pub fn wanted(
 
 /// [`wanted`], with each operator `listed` at the version the SDP `release` names rather than the
 /// one `jig.yaml` gives, as `stackablectl release describe` reports it. `--operator` still replaces
-/// a version. Fails when stackablectl fails. The inner error is the refusal when the release has no
-/// operator of that name, unless the flags override or skip it.
+/// a version. Fails when stackablectl fails, or prints what [`crate::release::versions`] cannot
+/// read. The inner error is the refusal when the release has no operator of that name, unless the
+/// flags override or skip it.
 pub async fn wanted_at_release(
     reactor: &dyn Reactor,
     release: &str,
@@ -81,16 +82,11 @@ pub async fn wanted_at_release(
         .into_keys()
         .filter(|name| !overrides.iter().any(|(overridden, _)| overridden == name))
         .collect();
-    let described = run(
-        reactor,
-        &crate::release::describe_command(release, None),
-        cwd,
-        deadline,
-    )
-    .await?;
-    let versions = match crate::release::versions(&described, release, &from_release) {
+    let command = crate::release::describe_command(release, None);
+    let described = run(reactor, &command, cwd, deadline).await?;
+    let versions = match crate::release::versions(&command, &described, release, &from_release)? {
         Ok(versions) => versions,
-        Err(refusal) => return Ok(Err(format!("{refusal:#}"))),
+        Err(refusal) => return Ok(Err(refusal)),
     };
     let mut at_release = listed.clone();
     at_release.extend(versions);
@@ -116,8 +112,8 @@ pub fn installed_command() -> String {
 /// A release Helm marks `failed` is left out: its version names a chart that did not install, so
 /// counting it would wait for an operator that is not coming, and lose the install's own error.
 pub fn parse_installed(output: &str) -> Result<BTreeMap<String, String>> {
-    let releases = crate::release::first_json_object(output)
-        .context("stackablectl did not list the installed operators as JSON")?;
+    let command = installed_command();
+    let releases = crate::release::json_object_printed_by(&command, output)?;
     let mut versions = BTreeMap::new();
     for (release, details) in &releases {
         if details.get("status").and_then(serde_json::Value::as_str) == Some("failed") {
@@ -126,7 +122,13 @@ pub fn parse_installed(output: &str) -> Result<BTreeMap<String, String>> {
         let version = details
             .get("version")
             .and_then(serde_json::Value::as_str)
-            .with_context(|| format!("stackablectl listed {release} without a version"))?;
+            .ok_or_else(|| {
+                crate::release::changed_format(
+                    &command,
+                    output,
+                    &format!("stackablectl listed {release} without a version"),
+                )
+            })?;
         let name = release.strip_suffix("-operator").unwrap_or(release);
         versions.insert(name.to_string(), version.to_string());
     }
@@ -337,19 +339,28 @@ pub async fn ensure(
     if !missing.is_empty() {
         on_install(&missing);
         if let Err(error) = run(reactor, &install_command(&missing), cwd, deadline).await {
+            let names: Vec<&str> = missing.keys().map(String::as_str).collect();
+            let error = error.context(format!(
+                "installing {} failed. If something else deployed one of them, such as Tilt, \
+                 --skip-operator <name> tests against that one",
+                names.join(", ")
+            ));
             // Another run that started at the same moment installs the same operators, and Helm
             // fails the second install of a release. That is fine once all of them are there.
-            let now = parse_installed(&run(reactor, &installed_command(), cwd, deadline).await?)?;
+            let listed = run(reactor, &installed_command(), cwd, deadline)
+                .await
+                .and_then(|output| parse_installed(&output));
+            let now = match listed {
+                Ok(now) => now,
+                Err(listing) => anyhow::bail!(
+                    "{error:#}; listing the installed operators after it failed too: {listing:#}"
+                ),
+            };
             if !wanted
                 .iter()
                 .all(|(operator, version)| now.get(operator) == Some(version))
             {
-                let names: Vec<&str> = missing.keys().map(String::as_str).collect();
-                return Err(error.context(format!(
-                    "installing {} failed. If something else deployed one of them, such as Tilt, \
-                     --skip-operator <name> tests against that one",
-                    names.join(", ")
-                )));
+                return Err(error);
             }
         }
     }

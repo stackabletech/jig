@@ -781,23 +781,23 @@ async fn a_release_stackablectl_cannot_describe_is_a_failure_not_a_refusal() {
     );
 }
 
+const NOTICE: &str = "\n\nThe current stackablectl version (1.5.2) is out-of-date. The latest version \
+                      available is 1.5.3\n";
+
 #[tokio::test]
 async fn stackablectl_s_update_notice_after_the_json_is_ignored() {
-    let notice = "\n\nThe current stackablectl version (1.5.2) is out-of-date. The latest version \
-                  available is 1.5.3\n";
-    let zookeeper = ["zookeeper".to_string()];
     let reactor = MockReactor::new();
     reactor.set_command_result(
         INSTALLED,
         0,
-        &(installed_json(&[("zookeeper", "26.11.0")]) + notice),
+        &(installed_json(&[("zookeeper", "26.11.0")]) + NOTICE),
         "",
     );
     running_operator(&reactor, "zookeeper", "stackable-operators", "26.11.0");
     reactor.set_command_result(
         DESCRIBE_26_11,
         0,
-        &format!(r#"{{"products":{{"zookeeper":{{"operatorVersion":"26.11.0"}}}}}}{notice}"#),
+        &format!(r#"{{"products":{{"zookeeper":{{"operatorVersion":"26.11.0"}}}}}}{NOTICE}"#),
         "",
     );
 
@@ -810,6 +810,16 @@ async fn stackablectl_s_update_notice_after_the_json_is_ignored() {
     let described = at_26_11(&reactor, &versions(&[("zookeeper", "0.0.0-dev")]), &[], &[])
         .await
         .expect("the release's versions should be read from the JSON before the notice");
+    let for_the_step = release::release_versions(
+        &reactor,
+        "26.11",
+        &["zookeeper".to_string()],
+        None,
+        Path::new("."),
+        Instant::now() + Duration::from_secs(2),
+    )
+    .await
+    .expect("the step's versions should be read from the JSON before the notice");
 
     assert_eq!(
         installed.expect("the installed operators should be read from the JSON before the notice"),
@@ -819,22 +829,390 @@ async fn stackablectl_s_update_notice_after_the_json_is_ignored() {
         }
     );
     assert_eq!(described, Ok(versions(&[("zookeeper", "26.11.0")])));
+    assert_eq!(for_the_step, versions(&[("zookeeper", "26.11.0")]));
+}
+
+/// What `ensure` fails with when the installed list prints `stdout`.
+async fn installed_list_error(stdout: &str) -> String {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(INSTALLED, 0, stdout, "");
+    let (outcome, _) = ensure_on(
+        &reactor,
+        &versions(&[("zookeeper", "0.0.0-dev")]),
+        Duration::from_secs(2),
+    )
+    .await;
+    format!("{:#}", outcome.expect_err("the list cannot be read"))
+}
+
+#[tokio::test]
+async fn an_installed_list_jig_cannot_read_names_the_command_and_quotes_its_output() {
+    let notice_first = format!(
+        "The current stackablectl version (1.5.2) is out-of-date.\n\n{}",
+        installed_json(&[("zookeeper", "0.0.0-dev")])
+    );
+    let cut_off = r#"{"zookeeper-operator":{"name":"zookeeper-operator","version":"#;
+
     assert_eq!(
-        parse_installed("true \nno JSON").map_err(|error| format!("{error:#}")),
-        Err(
-            "stackablectl did not list the installed operators as JSON: invalid type: boolean \
-             `true`, expected a map at line 1 column 4"
-                .to_string()
+        installed_list_error(&notice_first).await,
+        format!(
+            "`{INSTALLED}` did not print a JSON object: expected value at line 1 column 1\n  \
+             its output:\n    The current stackablectl version (1.5.2) is out-of-date.\n    \n    \
+             {}",
+            installed_json(&[("zookeeper", "0.0.0-dev")])
         )
     );
     assert_eq!(
-        release::versions("true \nno JSON", "26.11", &zookeeper)
-            .map_err(|error| format!("{error:#}")),
-        Err(
-            "stackablectl did not describe release 26.11 as JSON: invalid type: boolean `true`, \
-             expected a map at line 1 column 4"
-                .to_string()
+        installed_list_error("true \nno JSON").await,
+        format!(
+            "`{INSTALLED}` did not print a JSON object: invalid type: boolean `true`, expected a \
+             map at line 1 column 4\n  its output:\n    true \n    no JSON"
         )
+    );
+    assert_eq!(
+        installed_list_error(cut_off).await,
+        format!(
+            "`{INSTALLED}` did not print a JSON object: EOF while parsing a value at line 1 \
+             column {}\n  its output:\n    {cut_off}",
+            cut_off.len()
+        )
+    );
+
+    let reactor = MockReactor::new();
+    reactor.set_command_result(
+        INSTALLED,
+        0,
+        &format!("\n{}", installed_json(&[("zookeeper", "0.0.0-dev")])),
+        "",
+    );
+    running_operator(&reactor, "zookeeper", "stackable-operators", "0.0.0-dev");
+    let (outcome, _) = ensure_on(
+        &reactor,
+        &versions(&[("zookeeper", "0.0.0-dev")]),
+        Duration::from_secs(2),
+    )
+    .await;
+    assert!(matches!(outcome, Ok(Outcome::Ready { .. })), "{outcome:?}");
+}
+
+#[tokio::test]
+async fn a_release_description_jig_cannot_read_is_a_failure_naming_the_command_and_quoting_it() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(
+        DESCRIBE_26_11,
+        0,
+        r#"The current stackablectl version (1.5.2) is out-of-date.
+{"products":{"commons":{"operatorVersion":"26.11.0"},"secret":{"operatorVersion":"26.11.0"},"zookeeper":{"operatorVersion":"26.11.0"}}}"#,
+        "",
+    );
+
+    let failed = at_26_11(&reactor, &listed(), &[], &[]).await;
+    let all_overridden = at_26_11(
+        &reactor,
+        &listed(),
+        &[
+            ("commons".to_string(), "0.0.0-dev".to_string()),
+            ("secret".to_string(), "0.0.0-dev".to_string()),
+            ("zookeeper".to_string(), "0.0.0-pr123".to_string()),
+        ],
+        &[],
+    )
+    .await;
+
+    let error = format!("{:#}", failed.expect_err("the output cannot be read"));
+    assert!(
+        error.starts_with(&format!(
+            "`{DESCRIBE_26_11}` did not print a JSON object: expected value at line 1 column 1\n  \
+             its output:\n    The current stackablectl version (1.5.2) is out-of-date.\n"
+        )),
+        "{error}"
+    );
+    assert_eq!(
+        all_overridden.expect("nothing is read from the release"),
+        Ok(versions(&[
+            ("commons", "0.0.0-dev"),
+            ("secret", "0.0.0-dev"),
+            ("zookeeper", "0.0.0-pr123")
+        ]))
+    );
+}
+
+/// What `wanted_at_release` answers when the describe prints `stdout` and `operators` are listed.
+async fn described_as(
+    stdout: &str,
+    operators: &[&str],
+    overrides: &[(String, String)],
+) -> anyhow::Result<Result<BTreeMap<String, String>, String>> {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(DESCRIBE_26_11, 0, stdout, "");
+    let listed: BTreeMap<String, String> = operators
+        .iter()
+        .map(|name| ((*name).to_string(), "0.0.0-dev".to_string()))
+        .collect();
+    at_26_11(&reactor, &listed, overrides, &[]).await
+}
+
+#[tokio::test]
+async fn a_release_description_of_a_changed_format_is_a_failure_and_a_missing_operator_stays_a_refusal()
+ {
+    let no_products = r#"{"release":"26.11"}"#;
+    let renamed = r#"{"products":{"zookeeper":{"version":"26.11.0"}}}"#;
+    let only_kafka = r#"{"products":{"kafka":{"operatorVersion":"26.11.0"}}}"#;
+
+    let error = |result: anyhow::Result<Result<BTreeMap<String, String>, String>>| {
+        format!("{:#}", result.expect_err("a changed format stops the run"))
+    };
+    assert_eq!(
+        error(described_as(no_products, &["zookeeper"], &[]).await),
+        format!(
+            "`{DESCRIBE_26_11}` printed JSON jig cannot read: it has no `products` object\n  its \
+             output:\n    {no_products}"
+        )
+    );
+    assert_eq!(
+        error(described_as(renamed, &["zookeeper"], &[]).await),
+        format!(
+            "`{DESCRIBE_26_11}` printed JSON jig cannot read: `products.zookeeper` has no string \
+             `operatorVersion`\n  its output:\n    {renamed}"
+        )
+    );
+    for operators in [["kafka", "zookeeper"], ["zookeeper", "kafka"]] {
+        let failed = error(described_as(renamed, &operators, &[]).await);
+        assert!(
+            failed.contains("`products.zookeeper` has no string `operatorVersion`")
+                && failed.contains(renamed),
+            "{operators:?}: {failed}"
+        );
+    }
+
+    let refusal = described_as(only_kafka, &["zookeeper"], &[])
+        .await
+        .expect("a missing operator is no failure")
+        .expect_err("a missing operator is refused");
+    assert_eq!(
+        refusal,
+        "release 26.11 has no operator 'zookeeper'. `stackablectl release describe 26.11` lists \
+         its operators by the names stackablectl takes"
+    );
+
+    let overridden = described_as(
+        no_products,
+        &["zookeeper"],
+        &[("zookeeper".to_string(), "0.0.0-pr123".to_string())],
+    )
+    .await;
+    assert_eq!(
+        overridden.expect("nothing is read from the release"),
+        Ok(versions(&[("zookeeper", "0.0.0-pr123")]))
+    );
+}
+
+#[tokio::test]
+async fn an_installed_list_of_a_changed_format_names_the_command_quotes_it_and_names_the_entry() {
+    let renamed =
+        installed_json(&[("zookeeper", "0.0.0-dev")]).replace("\"version\"", "\"chartVersion\"");
+    let names = [
+        "airflow",
+        "commons",
+        "druid",
+        "hbase",
+        "hdfs",
+        "hive",
+        "kafka",
+        "listener",
+        "nifi",
+        "opa",
+        "secret",
+        "spark-k8s",
+        "superset",
+        "trino",
+        "zookeeper",
+    ];
+    let pairs: Vec<(&str, &str)> = names.iter().map(|name| (*name, "0.0.0-pr1234")).collect();
+    let long = installed_json(&pairs).replace(" +0100 CET", ".482917305 +0100 CET");
+    let last_renamed = format!(
+        "{}{}",
+        &long[..long
+            .rfind("\"version\"")
+            .expect("the last entry has a version")],
+        long[long.rfind("\"version\"").expect("found above")..].replacen(
+            "\"version\"",
+            "\"chartVersion\"",
+            1
+        )
+    );
+    assert!(
+        (2650..2850).contains(&last_renamed.len()),
+        "{}",
+        last_renamed.len()
+    );
+
+    assert_eq!(
+        installed_list_error(&renamed).await,
+        format!(
+            "`{INSTALLED}` printed JSON jig cannot read: stackablectl listed zookeeper-operator \
+             without a version\n  its output:\n    {renamed}"
+        )
+    );
+    let error = installed_list_error(&last_renamed).await;
+    assert_eq!(
+        error,
+        format!(
+            "`{INSTALLED}` printed JSON jig cannot read: stackablectl listed zookeeper-operator \
+             without a version\n  its output:\n    {}\n  (cut here: the output is {} bytes)",
+            &last_renamed[..2048],
+            last_renamed.len()
+        )
+    );
+}
+
+#[tokio::test]
+async fn an_empty_output_is_called_empty_and_whitespace_is_quoted_as_it_is() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(DESCRIBE_26_11, 0, "", "");
+    let described = at_26_11(&reactor, &listed(), &[], &[]).await;
+    let for_the_step = release::release_versions(
+        &reactor,
+        "26.11",
+        &["zookeeper".to_string()],
+        None,
+        Path::new("."),
+        Instant::now() + Duration::from_secs(2),
+    )
+    .await;
+
+    assert_eq!(
+        installed_list_error("").await,
+        format!("`{INSTALLED}` printed nothing, where jig reads a JSON object")
+    );
+    let expected = format!("`{DESCRIBE_26_11}` printed nothing, where jig reads a JSON object");
+    assert_eq!(
+        format!("{:#}", described.expect_err("nothing is no JSON")),
+        expected
+    );
+    assert_eq!(
+        format!("{:#}", for_the_step.expect_err("nothing is no JSON")),
+        expected
+    );
+    assert_eq!(
+        installed_list_error("\n").await,
+        format!(
+            "`{INSTALLED}` did not print a JSON object: EOF while parsing a value at line 2 column \
+             0\n  its output:\n    "
+        )
+    );
+}
+
+const INSTALL_ZOOKEEPER: &str = "stackablectl operator install 'zookeeper=0.0.0-dev' --no-cache";
+
+/// What `ensure` fails with when the install fails and the listing after it gives `listing`.
+async fn failed_install_error(listing: std::result::Result<(i32, &str, &str), &str>) -> String {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(INSTALLED, 0, "{}", "");
+    reactor.change_command_result_after(INSTALLED, 1, listing);
+    reactor.set_command_result(
+        INSTALL_ZOOKEEPER,
+        1,
+        "",
+        "Error: rendered manifests contain a resource that already exists\n",
+    );
+    let (outcome, _) = ensure_on(
+        &reactor,
+        &versions(&[("zookeeper", "0.0.0-dev")]),
+        Duration::from_secs(2),
+    )
+    .await;
+    format!("{:#}", outcome.expect_err("the install failed"))
+}
+
+#[tokio::test]
+async fn a_failed_install_keeps_its_error_beside_a_failed_listing() {
+    let notice_first = format!(
+        "The current stackablectl version (1.5.2) is out-of-date.\n{}",
+        installed_json(&[("zookeeper", "0.0.0-dev")])
+    );
+    let renamed =
+        installed_json(&[("zookeeper", "0.0.0-dev")]).replace("\"version\"", "\"chartVersion\"");
+    let install = format!(
+        "installing zookeeper failed. If something else deployed one of them, such as Tilt, \
+         --skip-operator <name> tests against that one: {INSTALL_ZOOKEEPER} exited 1: Error: \
+         rendered manifests contain a resource that already exists; listing the installed \
+         operators after it failed too: "
+    );
+
+    let unreadable = failed_install_error(Ok((0, &notice_first, ""))).await;
+    let changed = failed_install_error(Ok((0, &renamed, ""))).await;
+    let exited = failed_install_error(Ok((1, "", "connection refused\n"))).await;
+    let not_run = failed_install_error(Err("no such file or directory")).await;
+
+    assert!(
+        unreadable.starts_with(&format!(
+            "{install}`{INSTALLED}` did not print a JSON object"
+        )),
+        "{unreadable}"
+    );
+    assert!(
+        unreadable.contains("\n    The current stackablectl version (1.5.2) is out-of-date."),
+        "{unreadable}"
+    );
+    assert!(
+        changed.starts_with(&format!(
+            "{install}`{INSTALLED}` printed JSON jig cannot read: stackablectl listed \
+             zookeeper-operator without a version"
+        )) && changed.contains("chartVersion"),
+        "{changed}"
+    );
+    assert_eq!(
+        exited,
+        format!("{install}{INSTALLED} exited 1: connection refused")
+    );
+    assert_eq!(
+        not_run,
+        format!("{install}failed to run {INSTALLED}: no such file or directory")
+    );
+}
+
+#[tokio::test]
+async fn a_long_output_is_quoted_only_in_part_and_keeps_the_parser_s_position() {
+    let many_lines = (1..=10_000)
+        .map(|n| format!("line {n} is no JSON"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let error = installed_list_error(&many_lines).await;
+
+    assert!(error.contains(&format!("`{INSTALLED}`")), "{error}");
+    assert!(
+        error.contains("\n    line 1 is no JSON\n    line 2 is no JSON\n"),
+        "{error}"
+    );
+    assert!(!error.contains("line 21 is no JSON"), "{error}");
+    assert!(
+        error.ends_with(&format!(
+            "\n  (cut here: the output is {} bytes)",
+            many_lines.len()
+        )),
+        "{error}"
+    );
+    assert!(error.len() < many_lines.len() / 50, "{}", error.len());
+
+    let long_value = "x".repeat(3000);
+    let broken =
+        format!(r#"{{"products":{{"zookeeper":{{"operatorVersion":"{long_value}"}} oops}}}}"#);
+    let column = broken.find(" oops").expect("the break is there") + 2;
+    let described = described_as(&broken, &["zookeeper"], &[]).await;
+    let error = format!("{:#}", described.expect_err("the output cannot be read"));
+    assert!(
+        error.contains(&format!("at line 1 column {column}\n")),
+        "{column}: {error}"
+    );
+    assert!(column > 3000, "{column}");
+    assert!(
+        error.ends_with(&format!(
+            "\n    {}\n  (cut here: the output is {} bytes)",
+            &broken[..2048],
+            broken.len()
+        )),
+        "{error}"
     );
 }
 
