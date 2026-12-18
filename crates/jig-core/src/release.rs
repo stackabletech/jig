@@ -115,39 +115,105 @@ pub(crate) fn stackablectl_on(path: &OsStr) -> bool {
     })
 }
 
-/// The JSON object stackablectl's `-o json` output starts with. An out-of-date stackablectl prints
-/// an update notice after it.
-pub(crate) fn first_json_object(
+const QUOTED_LINES: usize = 20;
+const QUOTED_BYTES: usize = 2048;
+
+/// The JSON object `output`, the stdout of `command`, starts with. An out-of-date stackablectl
+/// prints an update notice after it. Fails naming `command` and quoting `output`.
+pub(crate) fn json_object_printed_by(
+    command: &str,
     output: &str,
-) -> serde_json::Result<serde_json::Map<String, serde_json::Value>> {
-    serde_json::Map::deserialize(&mut serde_json::Deserializer::from_str(output))
+) -> Result<serde_json::Map<String, serde_json::Value>> {
+    serde_json::Map::deserialize(&mut serde_json::Deserializer::from_str(output)).map_err(|error| {
+        if output.is_empty() {
+            anyhow::anyhow!("`{command}` printed nothing, where jig reads a JSON object")
+        } else {
+            anyhow::anyhow!(
+                "`{command}` did not print a JSON object: {error}\n{}",
+                quote_output(output)
+            )
+        }
+    })
 }
 
-/// The operator version `release` names for each of `operators`, from the output of
-/// [`describe_command`].
+/// An error for `output` of `command` that is JSON jig does not know how to read, saying `why`.
+pub(crate) fn changed_format(command: &str, output: &str, why: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "`{command}` printed JSON jig cannot read: {why}\n{}",
+        quote_output(output)
+    )
+}
+
+/// `output` indented under a heading, cut at [`QUOTED_LINES`] lines or [`QUOTED_BYTES`] bytes,
+/// whichever comes first, with a line saying so.
+fn quote_output(output: &str) -> String {
+    let mut end = output
+        .match_indices('\n')
+        .nth(QUOTED_LINES - 1)
+        .map_or(output.len(), |(at, _)| at + 1)
+        .min(QUOTED_BYTES);
+    while !output.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut quote = "  its output:".to_string();
+    for line in output[..end].lines() {
+        quote.push_str("\n    ");
+        quote.push_str(line);
+    }
+    if end < output.len() {
+        quote.push_str("\n  (cut here: the output is ");
+        quote.push_str(&output.len().to_string());
+        quote.push_str(" bytes)");
+    }
+    quote
+}
+
+/// The operator version `release` names for each of `operators`, from `describe_output`, the output
+/// of `command`, which is [`describe_command`]. Fails when the output is not JSON or not of the
+/// format jig reads, which is checked for every one of `operators` first. The inner error is the
+/// refusal when the release has no operator of that name. With no `operators`, the output is not
+/// read.
 pub fn versions(
+    command: &str,
     describe_output: &str,
     release: &str,
     operators: &[String],
-) -> Result<BTreeMap<String, String>> {
-    let described = first_json_object(describe_output)
-        .with_context(|| format!("stackablectl did not describe release {release} as JSON"))?;
+) -> Result<std::result::Result<BTreeMap<String, String>, String>> {
+    if operators.is_empty() {
+        return Ok(Ok(BTreeMap::new()));
+    }
+    let described = json_object_printed_by(command, describe_output)?;
+    let products = described
+        .get("products")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| changed_format(command, describe_output, "it has no `products` object"))?;
     let mut versions = BTreeMap::new();
     for operator in operators {
-        let version = described
-            .get("products")
-            .and_then(|products| products.get(operator))
-            .and_then(|product| product.get("operatorVersion"))
+        let Some(product) = products.get(operator) else {
+            continue;
+        };
+        let version = product
+            .get("operatorVersion")
             .and_then(serde_json::Value::as_str)
-            .with_context(|| {
-                format!(
-                    "release {release} has no operator '{operator}'. `stackablectl release \
-                     describe {release}` lists its operators by the names stackablectl takes"
+            .ok_or_else(|| {
+                changed_format(
+                    command,
+                    describe_output,
+                    &format!("`products.{operator}` has no string `operatorVersion`"),
                 )
             })?;
         versions.insert(operator.clone(), version.to_string());
     }
-    Ok(versions)
+    if let Some(operator) = operators
+        .iter()
+        .find(|operator| !products.contains_key(*operator))
+    {
+        return Ok(Err(format!(
+            "release {release} has no operator '{operator}'. `stackablectl release describe \
+             {release}` lists its operators by the names stackablectl takes"
+        )));
+    }
+    Ok(Ok(versions))
 }
 
 /// Asks stackablectl which operator version `release` names for each of `operators`.
@@ -171,7 +237,7 @@ pub async fn release_versions(
             output.stderr.trim()
         );
     }
-    versions(&output.stdout, release, operators)
+    versions(&command, &output.stdout, release, operators)?.map_err(anyhow::Error::msg)
 }
 
 /// Every CRD of a `*.stackable.tech` group, whole.

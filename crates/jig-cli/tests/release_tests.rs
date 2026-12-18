@@ -90,3 +90,90 @@ fn the_command_reproducing_a_failure_names_the_release() {
         "{reproduce}\n{report}"
     );
 }
+
+/// `jig run --release 26.11` on the suite-operators fixture, whose stackablectl describes every
+/// release with `describe_output`, and the JUnit report it wrote.
+fn run_describing(name: &str, describe_output: &str) -> (std::process::Output, Option<String>) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let cluster = FakeCluster::start(name);
+    let bin = cluster.kubeconfig.with_file_name("bin");
+    std::fs::create_dir_all(&bin).expect("the target directory must be writable");
+    let script = bin.join("stackablectl");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\ncase \"$*\" in\n  *'release describe'*) printf '%s' \"$DESCRIBE_OUTPUT\" ;;\n  \
+         *) exit 1 ;;\nesac\n",
+    )
+    .expect("the script must be writable");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+        .expect("the script must be executable");
+    let junit = cluster.kubeconfig.with_file_name("out.xml");
+    let _ = std::fs::remove_file(&junit);
+    let output = Command::new(env!("CARGO_BIN_EXE_jig"))
+        .args([
+            "run",
+            "--test-directory",
+            "tests/fixtures/suite-operators",
+            "--cleanup",
+            "always",
+            "--progress",
+            "plain",
+            "--release",
+            "26.11",
+            "--report-junit",
+        ])
+        .arg(&junit)
+        .env("KUBECONFIG", &cluster.kubeconfig)
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                bin.display(),
+                std::env::var("PATH").unwrap_or_default()
+            ),
+        )
+        .env("DESCRIBE_OUTPUT", describe_output)
+        .output()
+        .expect("jig must be runnable");
+    (output, std::fs::read_to_string(&junit).ok())
+}
+
+#[test]
+fn a_release_description_jig_cannot_read_stops_the_run_with_exit_3_and_writes_the_reports() {
+    let describe = "stackablectl release describe '26.11' -o json --no-cache";
+    let notice = "The current stackablectl version (1.5.2) is out-of-date.";
+
+    let (unreadable, junit) = run_describing(
+        "release-unreadable",
+        &format!(
+            "{notice}\n{{\"products\":{{\"zookeeper\":{{\"operatorVersion\":\"26.11.0\"}}}}}}"
+        ),
+    );
+    let stderr = String::from_utf8_lossy(&unreadable.stderr);
+    assert_eq!(unreadable.status.code(), Some(3), "{stderr}");
+    let stopped = stderr
+        .split_once("run stopped:")
+        .map_or("", |(_, stopped)| stopped);
+    assert!(
+        stopped.contains(describe) && stopped.contains(notice),
+        "{stderr}"
+    );
+    let junit = junit.expect("the JUnit report must be written");
+    assert!(junit.contains("run stopped: "), "{junit}");
+
+    let (changed, _) = run_describing("release-changed-format", r#"{"release":"26.11"}"#);
+    let stderr = String::from_utf8_lossy(&changed.stderr);
+    assert_eq!(changed.status.code(), Some(3), "{stderr}");
+
+    let (missing, _) = run_describing(
+        "release-missing-operator",
+        r#"{"products":{"kafka":{"operatorVersion":"26.11.0"}}}"#,
+    );
+    let stderr = String::from_utf8_lossy(&missing.stderr);
+    assert_eq!(missing.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("release 26.11 has no operator 'zookeeper'"),
+        "{stderr}"
+    );
+}

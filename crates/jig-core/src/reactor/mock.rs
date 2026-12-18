@@ -153,6 +153,9 @@ struct MockState {
     /// Commands containing the text get each answer in turn, then the last one again. The first
     /// text a command contains decides.
     containing_results: Vec<(String, std::collections::VecDeque<CommandOutput>)>,
+    /// Command to the number of invocations after which it gets the result, or fails to run with
+    /// the error.
+    later_command_results: HashMap<String, (usize, std::result::Result<CommandOutput, String>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -235,6 +238,7 @@ impl MockReactor {
                 dump: (Duration::ZERO, Vec::new()),
                 dump_files: Vec::new(),
                 containing_results: Vec::new(),
+                later_command_results: HashMap::new(),
             })),
         }
     }
@@ -819,6 +823,26 @@ impl MockReactor {
                 stderr: stderr.to_string(),
             },
         );
+    }
+
+    /// Answer `command` as it otherwise would for its first `invocations` runs, and from then on
+    /// with `later`: `(exit code, stdout, stderr)`, or the error running it fails with.
+    pub fn change_command_result_after(
+        &self,
+        command: &str,
+        invocations: usize,
+        later: std::result::Result<(i32, &str, &str), &str>,
+    ) {
+        let later = later
+            .map(|(exit_code, stdout, stderr)| CommandOutput {
+                exit_code,
+                stdout: stdout.to_string(),
+                stderr: stderr.to_string(),
+            })
+            .map_err(str::to_string);
+        self.state()
+            .later_command_results
+            .insert(command.to_string(), (invocations, later));
     }
 
     /// As `set_command_result`, for every command that starts with `prefix`.
@@ -1707,6 +1731,13 @@ impl MockReactor {
         let mut state = self.state();
         if state.interrupting_commands.contains(command) {
             crate::interrupt::mark_interrupted();
+        }
+
+        let attempts = state.command_attempts.get(command).copied().unwrap_or(0);
+        if let Some((invocations, later)) = state.later_command_results.get(command)
+            && attempts > *invocations
+        {
+            return later.clone().map_err(anyhow::Error::msg);
         }
 
         let remaining_failures = {

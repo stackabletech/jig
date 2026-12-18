@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file.
 
 - `--report-json`'s `schema` is `2`, since a combination's `outcome` can be `expected_failure` or `unexpected_pass`, with the defect under `known_defect`.
 - `jig run --help` names what `--set`, `--add`, `--image`, `--fact`, `--operator`, `--case`, `--preset`, `--parallel` and the duration flags take, such as `--operator <NAME=VERSION>` and `--timeout <DURATION>`.
+- When stackablectl exits 0 but jig cannot read its JSON, or the JSON has a changed format, the error names the command and quotes its output, cut at 20 lines or 2 KiB. Before the first case this stops the run with exit 3, and a failed suite install keeps its own error beside it.
 
 ### Fixed
 

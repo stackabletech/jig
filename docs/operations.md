@@ -480,6 +480,8 @@ For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 - The Lease went 60 seconds without a renewal while an exclusive case ran, or a renewal found it deleted, so another run [may have shared the cluster](#a-jig-that-was-killed) with it.
 - The API server did not answer when the run started.
 - `jig.yaml`'s [`operators:`](#the-operators-a-suite-installs) could not be installed, or did not run their versions within 10 minutes, or stackablectl could not describe the release `--release` names.
+- Before the first case, stackablectl exited 0 but printed no JSON object jig can read, or one of a format jig does not know, when listing the installed operators or describing the release `--release` names.
+  The message names the command and quotes its output, cut at 20 lines or 2 KiB.
 
 **`130`**: `jig run` was interrupted by Ctrl+C or SIGTERM.
 
