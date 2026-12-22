@@ -1,0 +1,9 @@
+# Every case narrows backend_version to `last`, and no preset selects "1.0".
+dimensions:
+  backend_version:
+    values: ["1.0", "2.0"]
+    default: "2.0"
+presets:
+  nightly:
+    set:
+      backend_version: last

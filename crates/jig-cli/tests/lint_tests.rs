@@ -734,3 +734,225 @@ fn no_such_event_about_an_object_nothing_asserted_is_a_warning() {
         "{out}"
     );
 }
+
+/// The warnings about a declared dimension value that neither `--all` nor a preset runs.
+fn unreached(out: &str) -> Vec<&str> {
+    out.lines()
+        .filter(|line| line.contains("neither `--all` nor any preset runs value"))
+        .collect()
+}
+
+#[test]
+fn an_unreached_value_fails_lint_under_deny_warnings() {
+    let (out, ok) = lint("tests/fixtures/unreached-report", &["--deny-warnings"]);
+    assert!(!ok, "an unreached value is a warning: {out}");
+    let warnings = unreached(&out);
+    assert!(
+        warnings
+            .iter()
+            .any(|line| line.contains("'backend_version'")
+                && line.contains("\"1.0\"")
+                && line.contains("narrows it with `last`")
+                && line.contains("no preset selects")),
+        "{out}"
+    );
+    assert!(
+        !warnings.iter().any(|line| line.contains("\"2.0\"")),
+        "the cases' `last` reaches 2.0: {out}"
+    );
+}
+
+#[test]
+fn an_unreached_value_alone_does_not_fail_lint() {
+    let (out, ok) = lint("tests/fixtures/unreached-report", &[]);
+    assert!(ok, "warnings alone exit zero: {out}");
+    assert!(
+        unreached(&out)
+            .iter()
+            .any(|line| line.contains("'backend_version'") && line.contains("\"1.0\"")),
+        "{out}"
+    );
+}
+
+#[test]
+fn an_unreached_bool_value_is_warned_about() {
+    let (out, _) = lint("tests/fixtures/unreached-bool", &[]);
+    let warnings = unreached(&out);
+    let warning = warnings
+        .iter()
+        .find(|line| line.contains("'use_tls'") && line.contains("value false"))
+        .unwrap_or_else(|| panic!("no warning about use_tls=false: {out}"));
+    assert!(warning.contains("narrows it with `last`"), "{warning}");
+}
+
+#[test]
+fn a_value_a_bare_case_expands_is_not_warned() {
+    let (out, _) = lint("tests/fixtures/unreached-bare", &[]);
+    assert!(
+        unreached(&out).is_empty(),
+        "`--all` runs every value of a dimension a case lists bare: {out}"
+    );
+}
+
+#[test]
+fn a_value_a_preset_pins_is_not_warned() {
+    let (out, _) = lint("tests/fixtures/unreached-pinned", &[]);
+    assert!(
+        !unreached(&out).iter().any(|line| line.contains("\"1.0\"")),
+        "preset old runs 1.0: {out}"
+    );
+}
+
+#[test]
+fn a_value_a_preset_pins_for_a_case_listing_the_dimension_is_not_warned() {
+    let (out, _) = lint("tests/fixtures/unreached-pinned-for-case", &[]);
+    assert!(
+        !unreached(&out).iter().any(|line| line.contains("\"1.0\"")),
+        "preset old runs case x with 1.0: {out}"
+    );
+}
+
+#[test]
+fn a_preset_with_others_last_reaches_only_the_last_value() {
+    let (out, _) = lint("tests/fixtures/unreached-others-last", &[]);
+    let warnings = unreached(&out);
+    assert!(
+        warnings
+            .iter()
+            .any(|line| line.contains("'backend_version'") && line.contains("\"1.0\"")),
+        "{out}"
+    );
+    assert!(
+        !warnings.iter().any(|line| line.contains("\"2.0\"")),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_pin_for_cases_not_listing_the_dimension_reaches_nothing() {
+    let (out, _) = lint("tests/fixtures/unreached-pinned-for-other-case", &[]);
+    assert!(
+        unreached(&out)
+            .iter()
+            .any(|line| line.contains("'backend_version'") && line.contains("\"1.0\"")),
+        "case z does not list backend_version, so the pin selects nothing: {out}"
+    );
+}
+
+#[test]
+fn a_dimension_no_case_uses_is_warned_about_once() {
+    let (out, _) = lint("tests/fixtures/unreached-unused-dimension", &[]);
+    assert_eq!(
+        out.matches("'never_used'").count(),
+        1,
+        "its values are unreached because nothing lists it, which is one fact: {out}"
+    );
+    assert!(
+        out.contains("dimension 'never_used' is declared and used by no case"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_suite_that_does_not_expand_is_not_checked_for_unreached_values() {
+    for (fixture, error) in [
+        ("unreached-broken-case", "unknown field `bogus`"),
+        (
+            "unreached-undeclared-dimension",
+            "scenario references dimension 'undeclared'",
+        ),
+        (
+            "unreached-broken-preset",
+            "pins dimension 'undeclared', which is not declared",
+        ),
+        (
+            "unreached-preset-unknown-case",
+            "selects case 'missing', which does not exist",
+        ),
+    ] {
+        let (out, ok) = lint(&format!("tests/fixtures/{fixture}"), &[]);
+        assert!(!ok, "{fixture}: {out}");
+        assert!(out.contains(error), "{fixture}: {out}");
+        assert!(
+            unreached(&out).is_empty(),
+            "{fixture}: the broken part may be what reaches the value: {out}"
+        );
+    }
+}
+
+#[test]
+fn an_undeclared_dimension_is_not_blamed_on_a_preset_with_others() {
+    let (out, _) = lint("tests/fixtures/unreached-undeclared-dimension", &[]);
+    assert!(
+        !out.contains("preset 'nightly'") && out.contains("1 error, 0 warnings"),
+        "only the case is wrong: {out}"
+    );
+}
+
+#[test]
+fn a_preset_others_is_an_error_once_for_each_dimension_refusing_it() {
+    let (out, ok) = lint("tests/fixtures/preset-others-refused", &[]);
+    assert!(!ok, "`jig run --preset old` fails on it: {out}");
+    assert!(
+        out.contains(
+            "jig.yaml, preset 'old'\n  error  others: '1.0' is not a value for bool dimension \
+             'use_ha', expected 'true' or 'false'\n  error  others: '1.0' is not a value for bool \
+             dimension 'use_tls', expected 'true' or 'false'\n"
+        ) && out.contains("2 errors, 0 warnings"),
+        "both dimensions, by name, however many cases list them: {out}"
+    );
+}
+
+#[test]
+fn an_unreached_image_value_is_named_by_version_and_custom_image() {
+    let (out, _) = lint("tests/fixtures/unreached-image", &[]);
+    let warnings = unreached(&out);
+    assert!(
+        warnings
+            .iter()
+            .any(|line| line.contains("'zookeeper_version'") && line.contains("value \"3.9.3\":")),
+        "{out}"
+    );
+    assert!(
+        warnings
+            .iter()
+            .any(|line| line.contains("'zookeeper_version'")
+                && line.contains("value \"3.9.4\" (custom_image oci.example/zk:3.9.4-dev)")),
+        "{out}"
+    );
+    assert!(
+        !warnings.iter().any(|line| line.contains("\"3.9.5\"")),
+        "the cases' `last` reaches 3.9.5: {out}"
+    );
+}
+
+/// Lint runs under a 1 GB address space limit, so building every combination aborts here instead
+/// of exhausting the machine. One worker thread and one malloc arena keep the runtime's own
+/// reservations well under it.
+#[test]
+fn a_matrix_too_large_to_build_is_checked_without_building_it() {
+    let output = Command::new("sh")
+        .args([
+            "-c",
+            "ulimit -c 0 && ulimit -v 1000000 && exec \"$0\" \"$@\"",
+        ])
+        .arg(env!("CARGO_BIN_EXE_jig"))
+        .env("TOKIO_WORKER_THREADS", "1")
+        .env("MALLOC_ARENA_MAX", "1")
+        .arg("lint")
+        .args([
+            "--test-directory",
+            "tests/fixtures/unreached-large",
+            "--color",
+            "never",
+            "--deny-warnings",
+        ])
+        .output()
+        .expect("jig must be runnable");
+    let out = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{out}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

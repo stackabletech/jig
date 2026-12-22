@@ -1,0 +1,9 @@
+# Case y lists backend_version bare, so `--all` runs every value.
+dimensions:
+  backend_version:
+    values: ["1.0", "2.0"]
+    default: "2.0"
+presets:
+  nightly:
+    set:
+      backend_version: last

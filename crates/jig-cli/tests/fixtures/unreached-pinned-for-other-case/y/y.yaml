@@ -1,0 +1,6 @@
+dimensions:
+  - backend_version: last
+tasks:
+  - id: t
+    steps:
+      - run: "true"

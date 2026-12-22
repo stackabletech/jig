@@ -1,0 +1,8 @@
+# Every case narrows use_tls to `last`, which is true, and no preset pins false.
+dimensions:
+  use_tls:
+    type: bool
+presets:
+  nightly:
+    set:
+      use_tls: last

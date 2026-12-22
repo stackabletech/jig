@@ -7,7 +7,7 @@
 //! that matches any input and a count of 0 under labels nothing earlier found.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     path::Path,
 };
 
@@ -16,7 +16,7 @@ use yaml_serde::Value;
 
 use crate::{
     assertion::{FROM_FILE_KEY, REGEX_KEY},
-    config::{Config, Refusal, Scenario, Step, TestCase, resolve_dimensions},
+    config::{Config, Preset, Refusal, Scenario, Step, TestCase, resolve_dimensions},
     executor::MAX_CASE_NAME_LEN,
     manifest::{
         ASSERTION_LABEL_KEY, AssertionSpec, Claim, ManifestDocument, ManifestFileError,
@@ -111,6 +111,15 @@ pub fn has_errors(findings: &[Finding]) -> bool {
 fn check_config(config: &Config, cases: &[TestCase]) -> Vec<Finding> {
     let mut findings = Vec::new();
     let known_cases: HashSet<&str> = cases.iter().map(|c| c.name.as_str()).collect();
+    // A case whose scenario does not load is reported by `check_case`.
+    let scenarios: Vec<(&str, Scenario)> = cases
+        .iter()
+        .filter_map(|case| {
+            Scenario::from_file(&case.scenario_file)
+                .ok()
+                .map(|scenario| (case.name.as_str(), scenario))
+        })
+        .collect();
 
     for (name, preset) in &config.presets {
         let at = format!("jig.yaml, preset '{name}'");
@@ -151,6 +160,22 @@ fn check_config(config: &Config, cases: &[TestCase]) -> Vec<Finding> {
                 }
             }
         }
+
+        if let Some(others) = preset.others.as_deref() {
+            let filled: BTreeSet<&str> = preset_scenarios(preset, &scenarios)
+                .flat_map(|(_, scenario)| &scenario.dimensions)
+                .map(|dimension| dimension.name.as_str())
+                .filter(|name| {
+                    config.dimensions.contains_key(*name) && !preset.set.contains_key(*name)
+                })
+                .collect();
+            for name in filled {
+                let raw = HashMap::from([(name.to_string(), others.to_string())]);
+                if let Err(error) = crate::config::resolve_overrides(&config.dimensions, &raw) {
+                    findings.push(Finding::error(&at, format!("others: {error:#}")));
+                }
+            }
+        }
     }
 
     if let Some(default) = &config.default_preset
@@ -164,10 +189,9 @@ fn check_config(config: &Config, cases: &[TestCase]) -> Vec<Finding> {
 
     // A dimension nothing uses expands nothing and is read by no template. Harmless, and the only
     // way to notice it is to be told.
-    let used: HashSet<String> = cases
+    let used: HashSet<String> = scenarios
         .iter()
-        .filter_map(|case| Scenario::from_file(&case.scenario_file).ok())
-        .flat_map(|scenario| scenario.dimensions.into_iter().map(|d| d.name))
+        .flat_map(|(_, scenario)| scenario.dimensions.iter().map(|d| d.name.clone()))
         .collect();
 
     if let Some(refusal) = crate::suite_operators::case_refusal(config, cases) {
@@ -183,7 +207,143 @@ fn check_config(config: &Config, cases: &[TestCase]) -> Vec<Finding> {
         }
     }
 
+    if scenarios.len() == cases.len() && !has_errors(&findings) {
+        findings.extend(check_unreached_values(config, &scenarios, &used));
+    }
+
     findings
+}
+
+/// Every declared value of a dimension in `used` that neither `--all` nor any preset runs.
+///
+/// Nothing when an expansion fails, because the values it would have reached are unknown.
+/// `check_case` reports that failure. `scenarios` must hold every case of the suite, for the same
+/// reason.
+fn check_unreached_values(
+    config: &Config,
+    scenarios: &[(&str, Scenario)],
+    used: &HashSet<String>,
+) -> Vec<Finding> {
+    let Ok(reached) = suite_values_reached(config, scenarios) else {
+        return Vec::new();
+    };
+
+    let mut findings = Vec::new();
+    let mut names: Vec<&String> = config
+        .dimensions
+        .keys()
+        .filter(|name| used.contains(*name))
+        .collect();
+    names.sort();
+    for name in names {
+        for value in &config.dimensions[name].values {
+            if reached
+                .iter()
+                .any(|(dimension, reached)| dimension == name && reached == value)
+            {
+                continue;
+            }
+            let shown = describe_value(value);
+            findings.push(Finding::warning(
+                "jig.yaml",
+                format!(
+                    "dimension '{name}': neither `--all` nor any preset runs value {shown}: every \
+                     case that lists the dimension narrows it with `last`, and no preset selects \
+                     {shown} for one of them"
+                ),
+            ));
+        }
+    }
+    findings
+}
+
+/// Each dimension with every value that `--all` or a preset gives it in some case.
+fn suite_values_reached(
+    config: &Config,
+    scenarios: &[(&str, Scenario)],
+) -> anyhow::Result<Vec<(String, Value)>> {
+    let mut reached = Vec::new();
+
+    let all = crate::config::RunConfig::from(config.clone());
+    for (_, scenario) in scenarios {
+        reached.extend(values_reached(&all, scenario, &HashMap::new(), None)?);
+    }
+
+    for (name, preset) in &config.presets {
+        let (run, overrides) =
+            crate::config::command_line_overrides(config, &[], &[], &[], Some(name))?;
+        for (_, scenario) in preset_scenarios(preset, scenarios) {
+            reached.extend(values_reached(
+                &run,
+                scenario,
+                &overrides,
+                preset.others.as_deref(),
+            )?);
+        }
+    }
+    Ok(reached)
+}
+
+/// Each dimension of a case with every value a matrix run gives it, as `matrix_combinations`
+/// resolves them.
+///
+/// A combination chooses each dimension's value on its own, so expanding one dimension at a time
+/// reaches the same values as the product, whose size is the product of the value counts.
+fn values_reached(
+    run: &crate::config::RunConfig,
+    scenario: &Scenario,
+    overrides: &HashMap<String, String>,
+    others: Option<&str>,
+) -> anyhow::Result<Vec<(String, Value)>> {
+    let pins = crate::config::apply_preset_others(
+        &run.dimensions,
+        &scenario.dimensions,
+        overrides,
+        others,
+    )?;
+    let mut reached = Vec::new();
+    for dimension in &scenario.dimensions {
+        for combination in crate::config::expand_matrix_with_pins(
+            &run.dimensions,
+            std::slice::from_ref(dimension),
+            &pins,
+        )? {
+            reached.extend(combination);
+        }
+    }
+    Ok(reached)
+}
+
+/// The loaded cases a preset runs: those its `cases:` names, or every one.
+fn preset_scenarios<'a>(
+    preset: &'a Preset,
+    scenarios: &'a [(&'a str, Scenario)],
+) -> impl Iterator<Item = &'a (&'a str, Scenario)> {
+    scenarios.iter().filter(|(case, _)| {
+        preset
+            .cases
+            .as_ref()
+            .is_none_or(|selected| selected.iter().any(|c| c == case))
+    })
+}
+
+/// A dimension value as a suite author wrote it: a plain value quoted, a bool bare, an image value
+/// by its version and the custom image it declares.
+fn describe_value(value: &Value) -> String {
+    match value {
+        Value::Bool(declared) => declared.to_string(),
+        Value::String(declared) => format!("{declared:?}"),
+        mapping => {
+            let version = mapping
+                .get("version")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            match mapping.get("custom_image").and_then(Value::as_str) {
+                Some(image) => format!("{version:?} (custom_image {image})"),
+                None => format!("{version:?}"),
+            }
+        }
+    }
 }
 
 /// One case: does it parse, is its DAG sound, do its files exist, do its manifests survive the

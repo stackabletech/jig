@@ -1,0 +1,5 @@
+# No case lists never_used.
+dimensions:
+  never_used:
+    values: ["a", "b"]
+    default: "a"

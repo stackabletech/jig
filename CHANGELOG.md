@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - `jig describe` prints a suite as one JSON document: its cases with their combination counts and default combinations, dimensions, presets, operators, const names and `jig run`'s flags, for a tool that builds command lines. It only parses the files under the test directory, so it can run on a pull request nobody has reviewed.
 - `jig run` takes `--case` more than once and runs exactly the named cases in one run, with one startup and one set of reports, in the suite's order. Each runs the combinations it runs when named alone. An unknown name, a name given twice and a preset with `cases:` are refused before anything runs.
 - A case's `known_defect:` names a product defect that makes it fail, optionally for the combinations an `if:` selects and for one task's failure only. Such a combination that fails is an expected failure and leaves the run green, and one that passes fails the run with a message to remove the marker. The reports record both, and `jig describe` lists the marker.
+- `jig lint` warns about a declared dimension value that neither `--all` nor any preset runs, such as one every case narrows away with `last`. The warning names the dimension, the value and why, and fails lint only under `--deny-warnings`. A preset's `others:` value that a dimension of one of its cases does not have is an error.
 
 ### Changed
 

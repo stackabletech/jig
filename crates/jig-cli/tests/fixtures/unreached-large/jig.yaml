@@ -1,0 +1,47 @@
+# 4^14 combinations a run with --all expands, which no lint can afford to build.
+dimensions:
+  d01:
+    values: ["a", "b", "c", "d"]
+    default: "a"
+  d02:
+    values: ["a", "b", "c", "d"]
+    default: "a"
+  d03:
+    values: ["a", "b", "c", "d"]
+    default: "a"
+  d04:
+    values: ["a", "b", "c", "d"]
+    default: "a"
+  d05:
+    values: ["a", "b", "c", "d"]
+    default: "a"
+  d06:
+    values: ["a", "b", "c", "d"]
+    default: "a"
+  d07:
+    values: ["a", "b", "c", "d"]
+    default: "a"
+  d08:
+    values: ["a", "b", "c", "d"]
+    default: "a"
+  d09:
+    values: ["a", "b", "c", "d"]
+    default: "a"
+  d10:
+    values: ["a", "b", "c", "d"]
+    default: "a"
+  d11:
+    values: ["a", "b", "c", "d"]
+    default: "a"
+  d12:
+    values: ["a", "b", "c", "d"]
+    default: "a"
+  d13:
+    values: ["a", "b", "c", "d"]
+    default: "a"
+  d14:
+    values: ["a", "b", "c", "d"]
+    default: "a"
+presets:
+  newest:
+    others: last

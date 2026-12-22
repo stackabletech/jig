@@ -1,0 +1,13 @@
+# The pin is for case z, which does not list backend_version, so it reaches nothing.
+dimensions:
+  backend_version:
+    values: ["1.0", "2.0"]
+    default: "2.0"
+presets:
+  nightly:
+    set:
+      backend_version: last
+  old:
+    cases: [z]
+    set:
+      backend_version: "1.0"

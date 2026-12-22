@@ -1,0 +1,10 @@
+# Preset old pins "1.0", and a dimension nothing declares.
+dimensions:
+  backend_version:
+    values: ["1.0", "2.0"]
+    default: "2.0"
+presets:
+  old:
+    set:
+      backend_version: "1.0"
+      undeclared: "a"

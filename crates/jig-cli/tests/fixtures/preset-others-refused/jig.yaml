@@ -1,0 +1,12 @@
+# Preset `old` fills every dimension with "1.0", which neither bool dimension declares.
+dimensions:
+  backend_version:
+    values: ["1.0", "2.0"]
+    default: "2.0"
+  use_tls:
+    type: bool
+  use_ha:
+    type: bool
+presets:
+  old:
+    others: "1.0"
