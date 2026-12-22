@@ -1,0 +1,4 @@
+tasks:
+  - id: t
+    steps:
+      - run: "true"

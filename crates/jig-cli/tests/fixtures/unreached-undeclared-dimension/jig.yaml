@@ -1,0 +1,8 @@
+# Case y runs every value of backend_version, and lists a dimension nothing declares.
+dimensions:
+  backend_version:
+    values: ["1.0", "2.0"]
+    default: "2.0"
+presets:
+  nightly:
+    others: last

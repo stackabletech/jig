@@ -2535,7 +2535,7 @@ Errors come before warnings.
 | an assertion declaring a namespace other than one of the case's, `{{ namespace }}` or `{{ namespaces.<name> }}` |
 | a const, dimension or `vars:` name a template cannot read, such as `coordinator-heap` |
 | a `jig.yaml` that does not load, reported alone, since no case can be checked without it |
-| a preset selecting a case that does not exist, or pinning a dimension that is not declared or to a value it does not have |
+| a preset selecting a case that does not exist, or pinning a dimension that is not declared or to a value it does not have, or an `others:` value a dimension of a case it runs does not have |
 | a `default_preset` naming a preset that is not declared |
 | a case name longer than 46 characters, which makes its namespace longer than Kubernetes allows |
 | a [`namespaces:`](#namespaces) entry that makes its namespace longer than 63 characters with this case name, `jig-<case>-<12 characters>-<name>` |
@@ -2545,6 +2545,7 @@ Errors come before warnings.
 | |
 | --- |
 | a dimension declared in `jig.yaml` and used by no case |
+| a declared value of a dimension some case lists that neither `--all` nor any preset runs, such as one every such case leaves out by narrowing the dimension with `last`. Checked only once `jig.yaml` has no error and every case loads and expands, since the broken part may be what runs the value |
 | a `$jig/regex` matching any value, which claims only that the field exists |
 | a `$jig/regex` of `.+`, which `$jig/notEmpty` says directly |
 | a [`log:`](#log-lines-in-a-containers-log) entry pattern of `.*` or `.+`, which matches any line |

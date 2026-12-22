@@ -1,0 +1,5 @@
+# Case y runs every value once its unknown field is gone.
+dimensions:
+  backend_version:
+    values: ["1.0", "2.0"]
+    default: "2.0"

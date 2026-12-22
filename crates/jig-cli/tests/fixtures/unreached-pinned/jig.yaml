@@ -1,0 +1,12 @@
+# Preset old pins the value the cases' `last` leaves out.
+dimensions:
+  backend_version:
+    values: ["1.0", "2.0"]
+    default: "2.0"
+presets:
+  nightly:
+    set:
+      backend_version: last
+  old:
+    set:
+      backend_version: "1.0"
